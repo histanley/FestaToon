@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@festatoon/db';
-import type { EventStatus, EventTheme } from '@festatoon/shared';
+import type { EventStatus, EventTheme, JobStatus } from '@festatoon/shared';
 
 export interface OwnerRecord {
   id: string;
@@ -65,6 +65,43 @@ export interface UpdateEventParams {
   retentionDays?: number;
 }
 
+export interface JobRecord {
+  id: string;
+  ownerId: string;
+  eventId: string;
+  status: JobStatus;
+  guestName: string;
+  guestMessage: string | null;
+  guestEmail: string | null;
+  copies: number;
+  deliveryToken: string;
+  selfieKey: string | null;
+  consentAccepted: boolean;
+  consentVersion: string;
+  consentAcceptedAt: Date;
+  consentIpHash: string | null;
+  consentUserAgent: string | null;
+  selfiePurgeAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateJobParams {
+  ownerId: string;
+  eventId: string;
+  guestName: string;
+  guestMessage: string | null;
+  guestEmail: string | null;
+  copies: number;
+  deliveryToken: string;
+  selfieKey: string;
+  consentAccepted: boolean;
+  consentVersion: string;
+  consentIpHash: string | null;
+  consentUserAgent: string | null;
+  selfiePurgeAt: Date;
+}
+
 /**
  * Repositório para persistência de operadores, tokens de refresh e eventos.
  */
@@ -87,6 +124,9 @@ export interface OperatorRepository {
   createEvent(params: CreateEventParams): Promise<EventRecord>;
   updateEvent(id: string, params: UpdateEventParams): Promise<EventRecord>;
   deleteEvent(id: string): Promise<void>;
+
+  createJob(params: CreateJobParams): Promise<JobRecord>;
+  findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null>;
 }
 
 /**
@@ -113,6 +153,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
   private readonly owners = new Map<string, OwnerRecord>();
   private readonly refreshTokens = new Map<string, RefreshTokenRecord>();
   private readonly events = new Map<string, EventRecord>();
+  private readonly jobs = new Map<string, JobRecord>();
 
   async findOwnerByEmail(email: string): Promise<OwnerRecord | null> {
     const normalized = email.trim().toLowerCase();
@@ -241,6 +282,41 @@ export class InMemoryOperatorRepository implements OperatorRepository {
   async deleteEvent(id: string): Promise<void> {
     this.events.delete(id);
   }
+
+  async createJob(params: CreateJobParams): Promise<JobRecord> {
+    const now = new Date();
+    const record: JobRecord = {
+      id: `job_${randomUUID()}`,
+      ownerId: params.ownerId,
+      eventId: params.eventId,
+      status: 'uploaded',
+      guestName: params.guestName,
+      guestMessage: params.guestMessage,
+      guestEmail: params.guestEmail,
+      copies: params.copies,
+      deliveryToken: params.deliveryToken,
+      selfieKey: params.selfieKey,
+      consentAccepted: params.consentAccepted,
+      consentVersion: params.consentVersion,
+      consentAcceptedAt: now,
+      consentIpHash: params.consentIpHash,
+      consentUserAgent: params.consentUserAgent,
+      selfiePurgeAt: params.selfiePurgeAt,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.jobs.set(record.id, record);
+    return { ...record };
+  }
+
+  async findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null> {
+    for (const job of this.jobs.values()) {
+      if (job.deliveryToken === deliveryToken) {
+        return { ...job };
+      }
+    }
+    return null;
+  }
 }
 
 /**
@@ -348,6 +424,73 @@ export class PrismaOperatorRepository implements OperatorRepository {
 
   async deleteEvent(id: string): Promise<void> {
     await this.prisma.event.delete({ where: { id } });
+  }
+
+  async createJob(params: CreateJobParams): Promise<JobRecord> {
+    return this.prisma.job.create({
+      data: {
+        ownerId: params.ownerId,
+        eventId: params.eventId,
+        status: 'uploaded',
+        guestName: params.guestName,
+        guestMessage: params.guestMessage,
+        guestEmail: params.guestEmail,
+        copies: params.copies,
+        deliveryToken: params.deliveryToken,
+        selfieKey: params.selfieKey,
+        consentAccepted: params.consentAccepted,
+        consentVersion: params.consentVersion,
+        consentIpHash: params.consentIpHash,
+        consentUserAgent: params.consentUserAgent,
+        selfiePurgeAt: params.selfiePurgeAt,
+      },
+      select: {
+        id: true,
+        ownerId: true,
+        eventId: true,
+        status: true,
+        guestName: true,
+        guestMessage: true,
+        guestEmail: true,
+        copies: true,
+        deliveryToken: true,
+        selfieKey: true,
+        consentAccepted: true,
+        consentVersion: true,
+        consentAcceptedAt: true,
+        consentIpHash: true,
+        consentUserAgent: true,
+        selfiePurgeAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  async findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null> {
+    return this.prisma.job.findUnique({
+      where: { deliveryToken },
+      select: {
+        id: true,
+        ownerId: true,
+        eventId: true,
+        status: true,
+        guestName: true,
+        guestMessage: true,
+        guestEmail: true,
+        copies: true,
+        deliveryToken: true,
+        selfieKey: true,
+        consentAccepted: true,
+        consentVersion: true,
+        consentAcceptedAt: true,
+        consentIpHash: true,
+        consentUserAgent: true,
+        selfiePurgeAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
   }
 
   private mapEvent(row: {

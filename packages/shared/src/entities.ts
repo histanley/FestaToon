@@ -151,6 +151,7 @@ export const JobSchema = z.object({
   guestName: z.string().trim().min(2).max(60),
   guestMessage: z.string().trim().max(140).nullable().optional(),
   guestEmail: z.string().trim().email().nullable().optional(),
+  copies: z.number().int().min(1).max(4).default(1),
   deliveryToken: z.string().min(8),
   selfieKey: z.string().min(1).nullable().optional(),
   lineArtKey: z.string().min(1).nullable().optional(),
@@ -247,6 +248,66 @@ export const GuestSubmissionSchema = z.object({
   consentVersion: z.string().trim().min(1).max(32),
 });
 export type GuestSubmission = z.infer<typeof GuestSubmissionSchema>;
+
+export const ALLOWED_UPLOAD_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const AllowedUploadMimeTypeSchema = z.enum(ALLOWED_UPLOAD_MIME_TYPES);
+export type AllowedUploadMimeType = z.infer<typeof AllowedUploadMimeTypeSchema>;
+
+export const PublicEventInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(2),
+  shortCode: z.string().min(6),
+  status: EventStatusSchema,
+  theme: EventThemeSchema,
+  printEnabled: z.boolean(),
+  consentVersion: z.string().min(1),
+  maxUploadBytes: z.number().int().positive(),
+  maxCopies: z.number().int().min(1).max(4),
+});
+export type PublicEventInfo = z.infer<typeof PublicEventInfoSchema>;
+
+export const PresignUploadRequestSchema = z.object({
+  contentType: AllowedUploadMimeTypeSchema,
+  sizeBytes: z
+    .number()
+    .int('O tamanho do arquivo deve ser um inteiro em bytes')
+    .positive('Arquivo vazio não é permitido'),
+});
+export type PresignUploadRequest = z.infer<typeof PresignUploadRequestSchema>;
+
+export const PresignUploadResponseSchema = z.object({
+  uploadUrl: z.string().url(),
+  stagingKey: z.string().min(1),
+  method: z.literal('PUT'),
+  expiresInSeconds: z.number().int().positive(),
+  requiredHeaders: z.record(z.string(), z.string()),
+});
+export type PresignUploadResponse = z.infer<typeof PresignUploadResponseSchema>;
+
+export const CreateGuestJobSchema = GuestSubmissionSchema.extend({
+  stagingKey: z.string().trim().min(1, 'Envie sua selfie antes de finalizar o pedido'),
+  copies: z
+    .number()
+    .int('A quantidade de cópias deve ser um número inteiro')
+    .min(1, 'Escolha no mínimo 1 cópia')
+    .max(4, 'Limite máximo de 4 cópias por envio')
+    .default(1),
+});
+export type CreateGuestJobInput = z.infer<typeof CreateGuestJobSchema>;
+
+export const GuestJobTrackingSchema = z.object({
+  jobId: z.string().min(1),
+  eventName: z.string().min(1),
+  eventCode: z.string().min(1),
+  guestName: z.string().min(1),
+  guestMessage: z.string().nullable().optional(),
+  status: JobStatusSchema,
+  copies: z.number().int().min(1),
+  deliveryToken: z.string().min(1),
+  trackingUrl: z.string().min(1),
+  createdAt: z.coerce.date(),
+});
+export type GuestJobTracking = z.infer<typeof GuestJobTrackingSchema>;
 
 export const WallEventSchema = z.discriminatedUnion('type', [
   z.object({

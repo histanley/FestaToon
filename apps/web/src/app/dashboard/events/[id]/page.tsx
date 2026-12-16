@@ -69,7 +69,7 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
           setStatus(fetched.status);
           setRetentionDays(fetched.retentionDays);
           setPrintEnabled(fetched.printEnabled);
-          setGuestUrl(`${window.location.origin}/e/${fetched.shortCode}`);
+          setGuestUrl(`${window.location.origin}/g/${fetched.shortCode}`);
         }
       } catch (err) {
         if (!cancelled) {
@@ -193,7 +193,7 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <Link href={`/e/${eventData.shortCode}`} className="btn btn-secondary">
+          <Link href={`/g/${eventData.shortCode}`} className="btn btn-secondary">
             Abrir captura
           </Link>
           <Link href={`/wall/${eventData.shortCode}`} className="btn btn-primary">

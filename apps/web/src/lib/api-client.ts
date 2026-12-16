@@ -3,7 +3,10 @@ import type {
   AuthTokensResponse,
   CreateEventInput,
   Event,
+  GuestJobTracking,
   LoginOwnerInput,
+  PresignUploadResponse,
+  PublicEventInfo,
   RegisterOwnerInput,
   UpdateEventInput,
 } from '@festatoon/shared';
@@ -206,4 +209,92 @@ export async function deleteEvent(id: string): Promise<void> {
   await authorizedFetch<void>(`/v1/events/${id}`, {
     method: 'DELETE',
   });
+}
+
+export async function getGuestEvent(code: string): Promise<PublicEventInfo> {
+  const response = await fetch(`${getApiBaseUrl()}/v1/guest/events/${encodeURIComponent(code)}`);
+  if (!response.ok) {
+    throw new ApiClientError(response.status, await parseJsonError(response));
+  }
+  const data = (await response.json()) as { event: PublicEventInfo };
+  return data.event;
+}
+
+export async function submitGuestSelfie(params: {
+  code: string;
+  file: Blob;
+  contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+  guestName: string;
+  guestMessage?: string;
+  guestEmail?: string;
+  copies: number;
+  consentAccepted: true;
+  consentVersion: string;
+}): Promise<{
+  jobId: string;
+  status: string;
+  copies: number;
+  deliveryToken: string;
+  trackingUrl: string;
+}> {
+  const encodedCode = encodeURIComponent(params.code);
+
+  const presignRes = await fetch(`${getApiBaseUrl()}/v1/guest/events/${encodedCode}/uploads/presign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contentType: params.contentType,
+      sizeBytes: params.file.size,
+    }),
+  });
+  if (!presignRes.ok) {
+    throw new ApiClientError(presignRes.status, await parseJsonError(presignRes));
+  }
+  const presign = (await presignRes.json()) as PresignUploadResponse;
+
+  const uploadRes = await fetch(presign.uploadUrl, {
+    method: presign.method,
+    headers: presign.requiredHeaders,
+    body: params.file,
+  });
+  if (!uploadRes.ok) {
+    throw new ApiClientError(uploadRes.status, 'Falha ao enviar sua selfie para o servidor');
+  }
+
+  const createJobRes = await fetch(`${getApiBaseUrl()}/v1/guest/events/${encodedCode}/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      stagingKey: presign.stagingKey,
+      guestName: params.guestName,
+      guestMessage: params.guestMessage,
+      guestEmail: params.guestEmail,
+      copies: params.copies,
+      consentAccepted: params.consentAccepted,
+      consentVersion: params.consentVersion,
+    }),
+  });
+
+  if (!createJobRes.ok) {
+    throw new ApiClientError(createJobRes.status, await parseJsonError(createJobRes));
+  }
+
+  return (await createJobRes.json()) as {
+    jobId: string;
+    status: string;
+    copies: number;
+    deliveryToken: string;
+    trackingUrl: string;
+  };
+}
+
+export async function getGuestJobTracking(deliveryToken: string): Promise<GuestJobTracking> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/v1/guest/jobs/${encodeURIComponent(deliveryToken)}`,
+  );
+  if (!response.ok) {
+    throw new ApiClientError(response.status, await parseJsonError(response));
+  }
+  const data = (await response.json()) as { job: GuestJobTracking };
+  return data.job;
 }

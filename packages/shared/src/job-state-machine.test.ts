@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateEventSchema,
+  CreateGuestJobSchema,
   CreditLedgerEntrySchema,
   EventSchema,
   GuestSubmissionSchema,
   JobSchema,
   OwnerSchema,
+  PresignUploadRequestSchema,
   RegisterOwnerSchema,
   WallDeviceSchema,
   WallEventSchema,
@@ -193,5 +195,22 @@ describe('Domain entity schemas', () => {
       timestamp: '2026-12-16T12:00:05.000Z',
     });
     expect(colorEvent.type).toBe('job.color_ready');
+
+    const guestJob = CreateGuestJobSchema.parse({
+      stagingKey: 'staging/evt_1/foto.jpg',
+      guestName: 'Carla Dias',
+      guestMessage: 'Adorei!',
+      copies: 2,
+      consentAccepted: true,
+      consentVersion: 'v1.0',
+    });
+    expect(guestJob.copies).toBe(2);
+
+    expect(
+      PresignUploadRequestSchema.safeParse({
+        contentType: 'image/gif',
+        sizeBytes: 1024,
+      }).success,
+    ).toBe(false);
   });
 });

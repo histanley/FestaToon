@@ -117,6 +117,7 @@ model Job {
   guestName         String
   guestMessage      String?
   guestEmail        String?
+  copies            Int       @default(1)
   deliveryToken     String    @unique
   selfieKey         String?
   lineArtKey        String?

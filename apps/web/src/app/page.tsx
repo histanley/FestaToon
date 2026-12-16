@@ -27,10 +27,10 @@ export default function HomePage() {
           </p>
         </Link>
 
-        <Link href="/e/FESTADMO" className="card">
-          <h2>Convidado Mobile</h2>
+        <Link href="/g/FESTADMO" className="card">
+          <h2>Convidado Mobile (PWA)</h2>
           <p style={{ color: 'var(--muted)' }}>
-            Captura de selfie, nome, mensagem e consentimento LGPD (`/e/FESTADMO`).
+            Captura de selfie, nome, mensagem e consentimento LGPD (`/g/FESTADMO`).
           </p>
         </Link>
 

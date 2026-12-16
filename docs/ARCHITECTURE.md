@@ -10,7 +10,7 @@ O **FestaToon** é estruturado como um monorepo `pnpm` com separação clara ent
 
 ```mermaid
 flowchart LR
-    Guest["Convidado (Web Mobile)<br/>/e/[slug]"] -->|"1. Selfie + Nome + Mensagem + LGPD"| API["API Fastify<br/>(@festatoon/api)"]
+    Guest["Convidado (PWA Mobile)<br/>/g/[code]"] -->|"1. Presign + Selfie + Nome + LGPD"| API["API Fastify<br/>(@festatoon/api)"]
     API -->|"2. Valida upload + registra ConsentRecord"| DB[("PostgreSQL<br/>(@festatoon/db)")]
     API -->|"3. Salva selfie (sem EXIF)"| Storage[("S3 / MinIO<br/>Bucket Privado")]
     API -->|"4. Enfileira job"| Queue[("Redis + BullMQ")]
@@ -30,7 +30,7 @@ flowchart LR
 
 | Workspace | Caminho | Stack Principal | Papel |
 | --- | --- | --- | --- |
-| `@festatoon/web` | `apps/web` | Next.js 15 (App Router), React 19, TypeScript | Interfaces web: Mobile (`/e/[slug]`), Wall (`/wall/[slug]`), Entrega (`/c/[token]`), Admin (`/admin`) |
+| `@festatoon/web` | `apps/web` | Next.js 15 (App Router), React 19, TypeScript | Interfaces web: Convidado PWA (`/g/[code]`), Telão (`/wall/[slug]`), Entrega (`/c/[token]`), Operador (`/login`, `/dashboard`) |
 | `@festatoon/api` | `apps/api` | Fastify 5, Zod, SSE | API REST, ingestão segura de selfies, leitura de status, stream SSE do Wall e painel admin |
 | `@festatoon/worker` | `apps/worker` | BullMQ, Redis, Sharp/Canvas (marcos futuros) | Pipeline assíncrono de moderação, geração IA em 2 fases, composição para impressão e envio de e-mail |
 | `@festatoon/shared` | `packages/shared` | TypeScript, Zod | Máquina de estados `CaricatureJobStatus`, schemas de entrada e contratos de eventos do Wall |
@@ -122,7 +122,7 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 | **M0** | Fundação do monorepo `pnpm`, `AGENTS.md`, `ARCHITECTURE.md`, contratos `@festatoon/shared` e `@festatoon/ai-provider`, schema Prisma `@festatoon/db`, Docker local (`infra:up`), CI (`.github/workflows/ci.yml`) e skeletons (`api`, `worker`, `web`) |
 | **M1** | Dados e contratos: entidades Zod + máquina de estados + ledger somente-inserção em `@festatoon/shared`, schema Prisma (`Owner`, `Event`, `Job`, `CreditLedger`, `WallDevice`), migration inicial, seed de dev e serviço de ledger na API |
 | **M2** | Operador e eventos: cadastro/login de `Owner` (`argon2`, JWT curto + refresh, rate limit), CRUD de `Event` (`shortCode`, `printEnabled=false`, `retentionDays`, `theme`), isolamento de autorização entre operadores e telas `/login`, `/dashboard`, `/dashboard/events/[id]` com QR Code |
-| **M3** | Storage privado (S3/MinIO), sanitização de upload (magic bytes + remoção EXIF) e captura mobile (`/e/[shortCode]`) |
+| **M3** | Convidado mobile-first (PWA `/g/[code]`): fluxo boas-vindas, consentimento LGPD, câmera frontal com fallback para galeria, URL pré-assinada S3/MinIO, validação de magic bytes, remoção de EXIF/GPS, redimensionamento, rate limit por IP/evento e criação do `Job` em `uploaded` |
 | **M3** | Pipeline completo do Worker (BullMQ): moderação (texto/imagem), provedor de IA plugável (line art → cor) + Redis Pub/Sub |
 | **M4** | Telão ao Vivo (`/wall/[slug]`): SSE com fila de apresentação, animação de reveal em 2 etapas (line art → cor), QR Code de entrada e modo exibição contínua |
 | **M5** | Entrega e Impressão Automática: composição 300 DPI com moldura/QR, `PrintJob` + Print Bridge/adapter, página de entrega `/c/[token]` e disparo de e-mail |
