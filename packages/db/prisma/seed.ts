@@ -1,34 +1,44 @@
+import argon2 from 'argon2';
 import { prisma } from '../src/index.js';
 
 async function main(): Promise<void> {
+  const passwordHash = await argon2.hash('festatoon123', {
+    type: argon2.argon2id,
+  });
+
   const owner = await prisma.owner.upsert({
     where: { slug: 'festatoon-demo' },
     update: {
       name: 'FestaToon Demo Studio',
       email: 'demo@festatoon.local',
+      passwordHash,
     },
     create: {
       name: 'FestaToon Demo Studio',
       slug: 'festatoon-demo',
       email: 'demo@festatoon.local',
+      passwordHash,
     },
   });
 
   const event = await prisma.event.upsert({
-    where: { slug: 'festa-demo' },
+    where: { shortCode: 'FESTADMO' },
     update: {
-      title: 'Festa de Demonstração FestaToon',
+      name: 'Festa de Demonstração FestaToon',
       status: 'live',
+      theme: 'classic-toon',
+      printEnabled: false,
+      retentionDays: 7,
     },
     create: {
       ownerId: owner.id,
-      slug: 'festa-demo',
-      title: 'Festa de Demonstração FestaToon',
+      name: 'Festa de Demonstração FestaToon',
+      shortCode: 'FESTADMO',
       status: 'live',
-      stylePreset: 'classic-toon',
-      autoPrintEnabled: true,
+      theme: 'classic-toon',
+      printEnabled: false,
       moderationRequired: true,
-      retentionHours: 24,
+      retentionDays: 7,
       consentVersion: 'v1.0',
     },
   });
@@ -61,9 +71,9 @@ async function main(): Promise<void> {
     },
   });
 
-  console.log('[seed] Owner, Event, WallDevice e CreditLedger inicializados:', {
-    ownerSlug: owner.slug,
-    eventSlug: event.slug,
+  console.log('[seed] Operador, Evento, Telão e Ledger inicializados:', {
+    ownerEmail: owner.email,
+    shortCode: event.shortCode,
   });
 }
 

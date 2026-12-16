@@ -13,31 +13,31 @@ export default function HomePage() {
       </p>
 
       <section className="grid" style={{ marginTop: '1.75rem' }}>
-        <Link href="/e/demo" className="card">
+        <Link href="/login" className="card">
+          <h2>Acesso do Operador</h2>
+          <p style={{ color: 'var(--muted)' }}>
+            Cadastro e login seguro com Argon2 e JWT (`/login`).
+          </p>
+        </Link>
+
+        <Link href="/dashboard" className="card">
+          <h2>Painel de Eventos</h2>
+          <p style={{ color: 'var(--muted)' }}>
+            Criar eventos, gerar código curto e visualizar o QR Code (`/dashboard`).
+          </p>
+        </Link>
+
+        <Link href="/e/FESTADMO" className="card">
           <h2>Convidado Mobile</h2>
           <p style={{ color: 'var(--muted)' }}>
-            Captura de selfie, nome, mensagem e consentimento LGPD (`/e/demo`).
+            Captura de selfie, nome, mensagem e consentimento LGPD (`/e/FESTADMO`).
           </p>
         </Link>
 
-        <Link href="/wall/demo" className="card">
+        <Link href="/wall/FESTADMO" className="card">
           <h2>Telão ao Vivo (Wall)</h2>
           <p style={{ color: 'var(--muted)' }}>
-            Reveal ao vivo: line art primeiro, depois cor + QR de entrada (`/wall/demo`).
-          </p>
-        </Link>
-
-        <Link href="/c/demo" className="card">
-          <h2>Entrega Digital</h2>
-          <p style={{ color: 'var(--muted)' }}>
-            Página individual para download e compartilhamento (`/c/demo`).
-          </p>
-        </Link>
-
-        <Link href="/admin" className="card">
-          <h2>Painel Admin</h2>
-          <p style={{ color: 'var(--muted)' }}>
-            Gestão de eventos, moderação e fila de impressão (`/admin`).
+            Reveal ao vivo: line art primeiro, depois cor + QR de entrada (`/wall/FESTADMO`).
           </p>
         </Link>
       </section>

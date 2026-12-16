@@ -69,8 +69,9 @@ Regras:
 
 Definido em [schema.prisma](file:///c:/Users/hista/OneDrive/Documentos/Sistemas%20hgama/FestaToon/packages/db/prisma/schema.prisma):
 
-- **`Owner`**: titular/cliente SaaS dono dos eventos, dispositivos de telão e saldo de créditos.
-- **`Event`**: evento individual (`slug` único, título, `status` `draft | live | ended | archived`, `autoPrintEnabled`, `retentionHours`, `moderationRequired`, `consentVersion`).
+- **`Owner`**: titular/cliente SaaS dono dos eventos, dispositivos de telão e saldo de créditos (`passwordHash` em Argon2id e sessões em `RefreshToken`).
+- **`RefreshToken`**: tokens de atualização armazenados apenas como hash SHA-256 (`tokenHash`), com expiração e revogação/rotação.
+- **`Event`**: evento individual (`name`, `shortCode` curto e não adivinhável, `status` `draft | live | ended | archived`, `printEnabled` padrão `false`, `retentionDays`, `theme`, `moderationRequired`, `consentVersion`).
 - **`Job`**: ciclo completo da solicitação do convidado (`status`, `guestName`, `guestMessage`, `guestEmail`, `deliveryToken`, aceite LGPD versionado `consentAccepted`/`consentVersion`/`consentAcceptedAt`/`consentIpHash`, chaves privadas no bucket e `selfiePurgeAt`).
 - **`CreditLedger`**: livro-razão **somente-inserção (append-only)** com `entryType` (`grant | consume | refund | adjustment`), `amount` inteiro com sinal e `idempotencyKey` único:
   - Consumo (`consume`, `-1`) ocorre apenas na transição `moderating -> queued`, exigindo saldo suficiente.
@@ -120,7 +121,8 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 | --- | --- |
 | **M0** | Fundação do monorepo `pnpm`, `AGENTS.md`, `ARCHITECTURE.md`, contratos `@festatoon/shared` e `@festatoon/ai-provider`, schema Prisma `@festatoon/db`, Docker local (`infra:up`), CI (`.github/workflows/ci.yml`) e skeletons (`api`, `worker`, `web`) |
 | **M1** | Dados e contratos: entidades Zod + máquina de estados + ledger somente-inserção em `@festatoon/shared`, schema Prisma (`Owner`, `Event`, `Job`, `CreditLedger`, `WallDevice`), migration inicial, seed de dev e serviço de ledger na API |
-| **M2** | Storage privado (S3/MinIO), sanitização de upload (magic bytes + remoção EXIF), endpoints de criação/ingestão na API e captura mobile (`/e/[slug]`) |
+| **M2** | Operador e eventos: cadastro/login de `Owner` (`argon2`, JWT curto + refresh, rate limit), CRUD de `Event` (`shortCode`, `printEnabled=false`, `retentionDays`, `theme`), isolamento de autorização entre operadores e telas `/login`, `/dashboard`, `/dashboard/events/[id]` com QR Code |
+| **M3** | Storage privado (S3/MinIO), sanitização de upload (magic bytes + remoção EXIF) e captura mobile (`/e/[shortCode]`) |
 | **M3** | Pipeline completo do Worker (BullMQ): moderação (texto/imagem), provedor de IA plugável (line art → cor) + Redis Pub/Sub |
 | **M4** | Telão ao Vivo (`/wall/[slug]`): SSE com fila de apresentação, animação de reveal em 2 etapas (line art → cor), QR Code de entrada e modo exibição contínua |
 | **M5** | Entrega e Impressão Automática: composição 300 DPI com moldura/QR, `PrintJob` + Print Bridge/adapter, página de entrega `/c/[token]` e disparo de e-mail |

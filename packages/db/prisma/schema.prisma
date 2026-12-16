@@ -39,29 +39,45 @@ enum WallDeviceStatus {
 }
 
 model Owner {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  email     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   events        Event[]
   jobs          Job[]
   creditEntries CreditLedger[]
   wallDevices   WallDevice[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  ownerId   String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  owner Owner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([expiresAt])
 }
 
 model Event {
   id                 String      @id @default(cuid())
   ownerId            String
-  slug               String      @unique
-  title              String
-  status             EventStatus @default(draft)
-  stylePreset        String      @default("classic-toon")
-  autoPrintEnabled   Boolean     @default(true)
+  name               String
+  shortCode          String      @unique
+  status             EventStatus @default(live)
+  theme              String      @default("classic-toon")
+  printEnabled       Boolean     @default(false)
   moderationRequired Boolean     @default(true)
-  retentionHours     Int         @default(24)
+  retentionDays      Int         @default(7)
   consentVersion     String      @default("v1.0")
   startsAt           DateTime?
   endsAt             DateTime?

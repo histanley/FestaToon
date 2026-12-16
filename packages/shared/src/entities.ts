@@ -5,6 +5,15 @@ export const EVENT_STATUSES = ['draft', 'live', 'ended', 'archived'] as const;
 export const EventStatusSchema = z.enum(EVENT_STATUSES);
 export type EventStatus = z.infer<typeof EventStatusSchema>;
 
+export const EVENT_THEMES = [
+  'classic-toon',
+  'comic-bold',
+  'watercolor-party',
+  'neon-night',
+] as const;
+export const EventThemeSchema = z.enum(EVENT_THEMES);
+export type EventTheme = z.infer<typeof EventThemeSchema>;
+
 export const CREDIT_LEDGER_ENTRY_TYPES = ['grant', 'consume', 'refund', 'adjustment'] as const;
 export const CreditLedgerEntryTypeSchema = z.enum(CREDIT_LEDGER_ENTRY_TYPES);
 export type CreditLedgerEntryType = z.infer<typeof CreditLedgerEntryTypeSchema>;
@@ -28,21 +37,63 @@ export const OwnerSchema = z.object({
 });
 export type Owner = z.infer<typeof OwnerSchema>;
 
+export const AuthOwnerProfileSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(2),
+  slug: z.string().min(2),
+  email: z.string().email(),
+  createdAt: z.coerce.date(),
+});
+export type AuthOwnerProfile = z.infer<typeof AuthOwnerProfileSchema>;
+
+export const RegisterOwnerSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Informe seu nome com pelo menos 2 caracteres')
+    .max(120, 'Nome muito longo'),
+  email: z.string().trim().email('Informe um e-mail válido').toLowerCase(),
+  password: z
+    .string()
+    .min(8, 'A senha deve ter pelo menos 8 caracteres')
+    .max(128, 'A senha deve ter no máximo 128 caracteres'),
+});
+export type RegisterOwnerInput = z.infer<typeof RegisterOwnerSchema>;
+
+export const LoginOwnerSchema = z.object({
+  email: z.string().trim().email('Informe um e-mail válido').toLowerCase(),
+  password: z.string().min(1, 'Informe sua senha'),
+});
+export type LoginOwnerInput = z.infer<typeof LoginOwnerSchema>;
+
+export const RefreshTokenSchema = z.object({
+  refreshToken: z.string().trim().min(1, 'Refresh token obrigatório'),
+});
+export type RefreshTokenInput = z.infer<typeof RefreshTokenSchema>;
+
+export const AuthTokensResponseSchema = z.object({
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1),
+  expiresInSeconds: z.number().int().positive(),
+  owner: AuthOwnerProfileSchema,
+});
+export type AuthTokensResponse = z.infer<typeof AuthTokensResponseSchema>;
+
 export const EventSchema = z.object({
   id: z.string().min(1),
   ownerId: z.string().min(1),
-  slug: z
+  name: z.string().trim().min(2).max(120),
+  shortCode: z
     .string()
     .trim()
-    .min(2)
-    .max(64)
-    .regex(/^[a-z0-9-]+$/),
-  title: z.string().trim().min(2).max(120),
+    .min(6)
+    .max(16)
+    .regex(/^[A-Z0-9]+$/),
   status: EventStatusSchema,
-  stylePreset: z.string().trim().min(1).max(64),
-  autoPrintEnabled: z.boolean(),
+  theme: EventThemeSchema,
+  printEnabled: z.boolean(),
   moderationRequired: z.boolean(),
-  retentionHours: z.number().int().min(1).max(720),
+  retentionDays: z.number().int().min(1).max(90),
   consentVersion: z.string().trim().min(1).max(32),
   startsAt: z.coerce.date().nullable().optional(),
   endsAt: z.coerce.date().nullable().optional(),
@@ -50,6 +101,47 @@ export const EventSchema = z.object({
   updatedAt: z.coerce.date(),
 });
 export type Event = z.infer<typeof EventSchema>;
+
+export const CreateEventSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'O nome do evento deve ter pelo menos 2 caracteres')
+    .max(120, 'O nome do evento deve ter no máximo 120 caracteres'),
+  printEnabled: z.boolean().default(false),
+  retentionDays: z
+    .number()
+    .int('A retenção deve ser um número inteiro de dias')
+    .min(1, 'A retenção mínima é de 1 dia')
+    .max(90, 'A retenção máxima é de 90 dias')
+    .default(7),
+  theme: EventThemeSchema.default('classic-toon'),
+  status: EventStatusSchema.default('live'),
+});
+export type CreateEventInput = z.infer<typeof CreateEventSchema>;
+
+export const UpdateEventSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'O nome do evento deve ter pelo menos 2 caracteres')
+      .max(120, 'O nome do evento deve ter no máximo 120 caracteres')
+      .optional(),
+    printEnabled: z.boolean().optional(),
+    retentionDays: z
+      .number()
+      .int('A retenção deve ser um número inteiro de dias')
+      .min(1, 'A retenção mínima é de 1 dia')
+      .max(90, 'A retenção máxima é de 90 dias')
+      .optional(),
+    theme: EventThemeSchema.optional(),
+    status: EventStatusSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Informe ao menos um campo para atualizar o evento',
+  });
+export type UpdateEventInput = z.infer<typeof UpdateEventSchema>;
 
 export const JobSchema = z.object({
   id: z.string().min(1),

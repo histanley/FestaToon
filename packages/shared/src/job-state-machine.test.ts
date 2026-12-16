@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CreateEventSchema,
   CreditLedgerEntrySchema,
   EventSchema,
   GuestSubmissionSchema,
   JobSchema,
   OwnerSchema,
+  RegisterOwnerSchema,
   WallDeviceSchema,
   WallEventSchema,
 } from './entities.js';
@@ -75,13 +77,13 @@ describe('Domain entity schemas', () => {
     const event = EventSchema.parse({
       id: 'evt_1',
       ownerId: owner.id,
-      slug: 'festa-demo',
-      title: 'Casamento Ana e João',
+      name: 'Casamento Ana e João',
+      shortCode: 'AB9K4M2P',
       status: 'live',
-      stylePreset: 'classic-toon',
-      autoPrintEnabled: true,
+      theme: 'classic-toon',
+      printEnabled: false,
       moderationRequired: true,
-      retentionHours: 24,
+      retentionDays: 7,
       consentVersion: 'v1.0',
       createdAt: now,
       updatedAt: now,
@@ -128,10 +130,28 @@ describe('Domain entity schemas', () => {
     });
 
     expect(owner.slug).toBe('festatoon-demo');
-    expect(event.status).toBe('live');
+    expect(event.shortCode).toBe('AB9K4M2P');
+    expect(event.printEnabled).toBe(false);
     expect(job.status).toBe('uploaded');
     expect(ledgerEntry.amount).toBe(-1);
     expect(device.deviceCode).toBe('WALL-DEMO-01');
+  });
+
+  it('defaults printEnabled to false on CreateEventSchema and validates RegisterOwnerSchema in pt-BR', () => {
+    const createdEvent = CreateEventSchema.parse({
+      name: 'Formatura Medicina 2026',
+    });
+
+    expect(createdEvent.printEnabled).toBe(false);
+    expect(createdEvent.retentionDays).toBe(7);
+    expect(createdEvent.theme).toBe('classic-toon');
+
+    const badOwner = RegisterOwnerSchema.safeParse({
+      name: 'A',
+      email: 'invalido',
+      password: '123',
+    });
+    expect(badOwner.success).toBe(false);
   });
 
   it('enforces sign rules on CreditLedgerEntrySchema', () => {

@@ -32,6 +32,7 @@
     "onlyBuiltDependencies": [
       "@prisma/client",
       "@prisma/engines",
+      "argon2",
       "esbuild",
       "prisma"
     ]
