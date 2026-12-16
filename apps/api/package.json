@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@festatoon/db": "workspace:*",
     "@festatoon/shared": "workspace:*",
     "@fastify/cors": "^11.0.1",
     "fastify": "^5.2.2",

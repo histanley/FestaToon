@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { CARICATURE_JOB_STATUSES } from '@festatoon/shared';
+import { JOB_STATUSES } from '@festatoon/shared';
 import { buildServer } from './server.js';
 
 describe('@festatoon/api server', () => {
@@ -30,6 +30,6 @@ describe('@festatoon/api server', () => {
 
     expect(response.statusCode).toBe(200);
     const body = response.json() as { statuses: string[] };
-    expect(body.statuses).toEqual([...CARICATURE_JOB_STATUSES]);
+    expect(body.statuses).toEqual([...JOB_STATUSES]);
   });
 });

@@ -2,10 +2,7 @@ import {
   MockAiCaricatureProvider,
   type AiCaricatureProvider,
 } from '@festatoon/ai-provider';
-import {
-  assertValidJobTransition,
-  type CaricatureJobStatus,
-} from '@festatoon/shared';
+import { assertValidJobTransition, type JobStatus } from '@festatoon/shared';
 
 export { MockAiCaricatureProvider, type AiCaricatureProvider };
 
@@ -49,35 +46,34 @@ export class MockModerationProvider implements ModerationProvider {
 export interface PipelineDependencies {
   moderationProvider: ModerationProvider;
   aiProvider: AiCaricatureProvider;
-  onStatusChange?: (status: CaricatureJobStatus, details?: Record<string, string>) => void;
+  onStatusChange?: (status: JobStatus, details?: Record<string, string>) => void;
+  onLineArtReady?: (lineArtKey: string) => void;
 }
 
 export interface PipelineResult {
-  status: CaricatureJobStatus;
+  status: JobStatus;
   lineArtKey?: string;
   colorKey?: string;
   rejectionReason?: string;
+  errorMessage?: string;
 }
 
 /**
- * Executes the two-stage caricature pipeline (moderation -> line art -> color)
- * while enforcing strict state transitions.
+ * Executes the caricature pipeline following:
+ * uploaded -> moderating -> (rejected | queued) -> generating -> (failed | ready)
  */
 export async function executeCaricaturePipeline(
   payload: CaricatureJobPayload,
   deps: PipelineDependencies,
 ): Promise<PipelineResult> {
-  let currentStatus: CaricatureJobStatus = 'QUEUED';
+  let currentStatus: JobStatus = 'uploaded';
 
-  const transition = (
-    nextStatus: CaricatureJobStatus,
-    details?: Record<string, string>,
-  ): void => {
+  const transition = (nextStatus: JobStatus, details?: Record<string, string>): void => {
     currentStatus = assertValidJobTransition(currentStatus, nextStatus);
     deps.onStatusChange?.(currentStatus, details);
   };
 
-  transition('MODERATING');
+  transition('moderating');
 
   const moderation = await deps.moderationProvider.moderate({
     guestName: payload.guestName,
@@ -87,32 +83,44 @@ export async function executeCaricaturePipeline(
 
   if (!moderation.approved) {
     const rejectionReason = moderation.reason ?? 'Conteúdo reprovado na moderação';
-    transition('REJECTED', { rejectionReason });
+    transition('rejected', { rejectionReason });
     return {
       status: currentStatus,
       rejectionReason,
     };
   }
 
-  transition('GENERATING_LINEART');
-  const { lineArtKey } = await deps.aiProvider.generateLineArt({
-    jobId: payload.jobId,
-    selfieKey: payload.selfieKey,
-    stylePreset: payload.stylePreset,
-  });
+  transition('queued');
+  transition('generating');
 
-  transition('GENERATING_COLOR', { lineArtKey });
-  const { colorKey } = await deps.aiProvider.generateColor({
-    jobId: payload.jobId,
-    lineArtKey,
-    stylePreset: payload.stylePreset,
-  });
+  try {
+    const { lineArtKey } = await deps.aiProvider.generateLineArt({
+      jobId: payload.jobId,
+      selfieKey: payload.selfieKey,
+      stylePreset: payload.stylePreset,
+    });
+    deps.onLineArtReady?.(lineArtKey);
 
-  transition('COMPLETED', { lineArtKey, colorKey });
+    const { colorKey } = await deps.aiProvider.generateColor({
+      jobId: payload.jobId,
+      lineArtKey,
+      stylePreset: payload.stylePreset,
+    });
 
-  return {
-    status: currentStatus,
-    lineArtKey,
-    colorKey,
-  };
+    transition('ready', { lineArtKey, colorKey });
+
+    return {
+      status: currentStatus,
+      lineArtKey,
+      colorKey,
+    };
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : 'Falha inesperada ao gerar caricatura';
+    transition('failed', { errorMessage });
+    return {
+      status: currentStatus,
+      errorMessage,
+    };
+  }
 }

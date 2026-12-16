@@ -39,47 +39,46 @@ flowchart LR
 
 ---
 
-## 3. Máquina de Estados do Job (`CaricatureJobStatus`)
+## 3. Máquina de Estados do Job (`JobStatus`)
 
 Toda caricatura segue uma máquina de estados estrita validada por `assertValidJobTransition` em `@festatoon/shared`:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING_UPLOAD
-    PENDING_UPLOAD --> QUEUED
-    PENDING_UPLOAD --> FAILED
-    QUEUED --> MODERATING
-    QUEUED --> FAILED
-    MODERATING --> GENERATING_LINEART: Aprovado
-    MODERATING --> REJECTED: Bloqueado na moderação
-    MODERATING --> FAILED
-    GENERATING_LINEART --> GENERATING_COLOR: Line art pronta (evento Wall)
-    GENERATING_LINEART --> FAILED
-    GENERATING_COLOR --> COMPLETED: Cor pronta (evento Wall + Print + Entrega)
-    GENERATING_COLOR --> FAILED
-    REJECTED --> [*]
-    COMPLETED --> [*]
-    FAILED --> [*]
+    [*] --> uploaded
+    uploaded --> moderating
+    moderating --> rejected: Bloqueado na moderação
+    moderating --> queued: Aprovado (consome crédito)
+    queued --> generating
+    generating --> failed: Erro na geração (devolve crédito)
+    generating --> ready: Line art -> Cor prontas
+    ready --> printed: Impresso automaticamente
+    rejected --> [*]
+    failed --> [*]
+    printed --> [*]
 ```
 
 Regras:
-- `REJECTED`, `COMPLETED` e `FAILED` são estados terminais.
-- O telão só recebe eventos a partir da conclusão de `GENERATING_LINEART` (`job.lineart_ready`) e `GENERATING_COLOR` (`job.color_ready`).
-- Reprovações em `MODERATING` encerram em `REJECTED` com motivo auditável (`rejectionReason`) e sem exibição pública.
+- `rejected`, `failed` e `printed` são estados terminais.
+- O telão recebe `job.lineart_ready` durante `generating` (assim que a line art fica pronta) e `job.color_ready` quando o job atinge `ready`.
+- Reprovações em `moderating` encerram em `rejected` com motivo auditável (`rejectionReason`), sem consumo de créditos e sem exibição pública.
 
 ---
 
-## 4. Modelo de Dados Inicial (Multi-Tenant + LGPD)
+## 4. Modelo de Dados e Ledger de Créditos (Multi-Tenant + LGPD)
 
 Definido em [schema.prisma](file:///c:/Users/hista/OneDrive/Documentos/Sistemas%20hgama/FestaToon/packages/db/prisma/schema.prisma):
 
-- **`Organization`**: locatário SaaS dono dos eventos, limites e branding.
-- **`Event`**: evento individual (`slug` único, título, `status` `DRAFT | LIVE | ENDED | ARCHIVED`, `autoPrintEnabled`, `retentionHours`, `moderationRequired`).
-- **`ConsentRecord`**: registro imutável do aceite LGPD (`consentVersion`, `acceptedAt`, `ipHash`, `userAgent`, vinculado ao `Event` e ao `CaricatureJob`).
-- **`CaricatureJob`**: ciclo completo da solicitação do convidado (`status`, `guestName`, `guestMessage`, `guestEmail`, `deliveryToken`, chaves privadas no bucket para selfie, line art, arte colorida e arte de impressão, timestamps de estágio e `selfiePurgeAt`).
-- **`PrintJob`**: fila de impressão vinculada ao `CaricatureJob` (`status`: `PENDING | DISPATCHED | PRINTED | FAILED`, `printerTarget`, `copies`, `attempts`, `errorMessage`).
+- **`Owner`**: titular/cliente SaaS dono dos eventos, dispositivos de telão e saldo de créditos.
+- **`Event`**: evento individual (`slug` único, título, `status` `draft | live | ended | archived`, `autoPrintEnabled`, `retentionHours`, `moderationRequired`, `consentVersion`).
+- **`Job`**: ciclo completo da solicitação do convidado (`status`, `guestName`, `guestMessage`, `guestEmail`, `deliveryToken`, aceite LGPD versionado `consentAccepted`/`consentVersion`/`consentAcceptedAt`/`consentIpHash`, chaves privadas no bucket e `selfiePurgeAt`).
+- **`CreditLedger`**: livro-razão **somente-inserção (append-only)** com `entryType` (`grant | consume | refund | adjustment`), `amount` inteiro com sinal e `idempotencyKey` único:
+  - Consumo (`consume`, `-1`) ocorre apenas na transição `moderating -> queued`, exigindo saldo suficiente.
+  - Devolução (`refund`, `+1`) ocorre automaticamente na transição `generating -> failed`.
+  - Reprovações (`moderating -> rejected`) não geram consumo no ledger.
+- **`WallDevice`**: dispositivos de telão vinculados a um `Event` (`deviceCode` único, `status` `online | offline | revoked`, `lastHeartbeatAt`).
 
-Todos os modelos operacionais carregam `organizationId` e `eventId` indexados para isolamento entre clientes.
+Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para isolamento entre clientes.
 
 ---
 
@@ -120,8 +119,8 @@ Todos os modelos operacionais carregam `organizationId` e `eventId` indexados pa
 | Marco | Escopo |
 | --- | --- |
 | **M0** | Fundação do monorepo `pnpm`, `AGENTS.md`, `ARCHITECTURE.md`, contratos `@festatoon/shared` e `@festatoon/ai-provider`, schema Prisma `@festatoon/db`, Docker local (`infra:up`), CI (`.github/workflows/ci.yml`) e skeletons (`api`, `worker`, `web`) |
-| **M1** | Storage privado (S3/MinIO), sanitização de upload (magic bytes + remoção EXIF), registro de consentimento LGPD, criação de evento e endpoints de ingestão na API |
-| **M2** | Experiência Mobile do convidado (`/e/[slug]`): câmera/selfie, nome/mensagem, termo LGPD, upload, acompanhamento de status em tempo real |
+| **M1** | Dados e contratos: entidades Zod + máquina de estados + ledger somente-inserção em `@festatoon/shared`, schema Prisma (`Owner`, `Event`, `Job`, `CreditLedger`, `WallDevice`), migration inicial, seed de dev e serviço de ledger na API |
+| **M2** | Storage privado (S3/MinIO), sanitização de upload (magic bytes + remoção EXIF), endpoints de criação/ingestão na API e captura mobile (`/e/[slug]`) |
 | **M3** | Pipeline completo do Worker (BullMQ): moderação (texto/imagem), provedor de IA plugável (line art → cor) + Redis Pub/Sub |
 | **M4** | Telão ao Vivo (`/wall/[slug]`): SSE com fila de apresentação, animação de reveal em 2 etapas (line art → cor), QR Code de entrada e modo exibição contínua |
 | **M5** | Entrega e Impressão Automática: composição 300 DPI com moldura/QR, `PrintJob` + Print Bridge/adapter, página de entrega `/c/[token]` e disparo de e-mail |

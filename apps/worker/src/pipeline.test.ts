@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CaricatureJobStatus } from '@festatoon/shared';
+import type { JobStatus } from '@festatoon/shared';
 import {
   type AiCaricatureProvider,
   executeCaricaturePipeline,
@@ -9,8 +9,9 @@ import {
 } from './pipeline.js';
 
 describe('executeCaricaturePipeline', () => {
-  it('processes moderation, line art, and color in order before completing', async () => {
-    const statuses: CaricatureJobStatus[] = [];
+  it('follows uploaded -> moderating -> queued -> generating -> ready and emits line art before color', async () => {
+    const statuses: JobStatus[] = [];
+    const lineArtEvents: string[] = [];
 
     const result = await executeCaricaturePipeline(
       {
@@ -27,24 +28,23 @@ describe('executeCaricaturePipeline', () => {
         onStatusChange: (status) => {
           statuses.push(status);
         },
+        onLineArtReady: (key) => {
+          lineArtEvents.push(key);
+        },
       },
     );
 
-    expect(statuses).toEqual([
-      'MODERATING',
-      'GENERATING_LINEART',
-      'GENERATING_COLOR',
-      'COMPLETED',
-    ]);
+    expect(statuses).toEqual(['moderating', 'queued', 'generating', 'ready']);
+    expect(lineArtEvents).toEqual(['mock/job_123/lineart.png']);
     expect(result).toEqual({
-      status: 'COMPLETED',
+      status: 'ready',
       lineArtKey: 'mock/job_123/lineart.png',
       colorKey: 'mock/job_123/color.png',
     });
   });
 
-  it('rejects before AI generation when moderation fails', async () => {
-    const statuses: CaricatureJobStatus[] = [];
+  it('transitions to rejected before queueing or invoking AI when moderation fails', async () => {
+    const statuses: JobStatus[] = [];
     const rejectingModeration: ModerationProvider = {
       moderate: vi.fn().mockResolvedValue({
         approved: false,
@@ -73,12 +73,43 @@ describe('executeCaricaturePipeline', () => {
       },
     );
 
-    expect(statuses).toEqual(['MODERATING', 'REJECTED']);
+    expect(statuses).toEqual(['moderating', 'rejected']);
     expect(result).toEqual({
-      status: 'REJECTED',
+      status: 'rejected',
       rejectionReason: 'Texto impróprio',
     });
     expect(aiSpy.generateLineArt).not.toHaveBeenCalled();
     expect(aiSpy.generateColor).not.toHaveBeenCalled();
+  });
+
+  it('transitions generating -> failed when AI generation throws an error', async () => {
+    const statuses: JobStatus[] = [];
+    const failingAi: AiCaricatureProvider = {
+      generateLineArt: vi.fn().mockRejectedValue(new Error('Provedor IA indisponível')),
+      generateColor: vi.fn(),
+    };
+
+    const result = await executeCaricaturePipeline(
+      {
+        jobId: 'job_fail',
+        eventId: 'evt_1',
+        guestName: 'Lucas',
+        selfieKey: 'selfies/evt_1/job_fail.jpg',
+        stylePreset: 'classic-toon',
+      },
+      {
+        moderationProvider: new MockModerationProvider(),
+        aiProvider: failingAi,
+        onStatusChange: (status) => {
+          statuses.push(status);
+        },
+      },
+    );
+
+    expect(statuses).toEqual(['moderating', 'queued', 'generating', 'failed']);
+    expect(result).toEqual({
+      status: 'failed',
+      errorMessage: 'Provedor IA indisponível',
+    });
   });
 });

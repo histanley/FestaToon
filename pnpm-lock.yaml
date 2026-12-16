@@ -41,6 +41,9 @@ importers:
       '@fastify/cors':
         specifier: ^11.0.1
         version: 11.4.3
+      '@festatoon/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@festatoon/shared':
         specifier: workspace:*
         version: link:../../packages/shared

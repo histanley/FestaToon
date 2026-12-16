@@ -24,7 +24,9 @@
     "typecheck": "pnpm build:packages && pnpm -r typecheck",
     "test": "pnpm build:packages && pnpm -r test",
     "db:validate": "pnpm --filter @festatoon/db prisma:validate",
-    "db:generate": "pnpm --filter @festatoon/db prisma:generate"
+    "db:generate": "pnpm --filter @festatoon/db prisma:generate",
+    "db:migrate": "pnpm --filter @festatoon/db prisma:migrate",
+    "db:seed": "pnpm --filter @festatoon/db prisma:seed"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

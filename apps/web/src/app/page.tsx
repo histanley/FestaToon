@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CARICATURE_JOB_STATUSES } from '@festatoon/shared';
+import { JOB_STATUSES } from '@festatoon/shared';
 
 export default function HomePage() {
   return (
@@ -44,9 +44,7 @@ export default function HomePage() {
 
       <section className="card" style={{ marginTop: '1.5rem' }}>
         <h3 style={{ marginTop: 0 }}>Estados do Pipeline (`@festatoon/shared`)</h3>
-        <p style={{ color: 'var(--muted)', marginBottom: 0 }}>
-          {CARICATURE_JOB_STATUSES.join(' → ')}
-        </p>
+        <p style={{ color: 'var(--muted)', marginBottom: 0 }}>{JOB_STATUSES.join(' → ')}</p>
       </section>
     </main>
   );

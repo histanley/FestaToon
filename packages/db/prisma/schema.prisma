@@ -8,134 +8,143 @@ datasource db {
 }
 
 enum EventStatus {
-  DRAFT
-  LIVE
-  ENDED
-  ARCHIVED
+  draft
+  live
+  ended
+  archived
 }
 
-enum CaricatureJobStatus {
-  PENDING_UPLOAD
-  QUEUED
-  MODERATING
-  REJECTED
-  GENERATING_LINEART
-  GENERATING_COLOR
-  COMPLETED
-  FAILED
+enum JobStatus {
+  uploaded
+  moderating
+  rejected
+  queued
+  generating
+  failed
+  ready
+  printed
 }
 
-enum PrintJobStatus {
-  PENDING
-  DISPATCHED
-  PRINTED
-  FAILED
+enum CreditLedgerEntryType {
+  grant
+  consume
+  refund
+  adjustment
 }
 
-model Organization {
+enum WallDeviceStatus {
+  online
+  offline
+  revoked
+}
+
+model Owner {
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
+  email     String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  events         Event[]
-  caricatureJobs CaricatureJob[]
-  consentRecords ConsentRecord[]
-  printJobs      PrintJob[]
+  events        Event[]
+  jobs          Job[]
+  creditEntries CreditLedger[]
+  wallDevices   WallDevice[]
 }
 
 model Event {
   id                 String      @id @default(cuid())
-  organizationId     String
+  ownerId            String
   slug               String      @unique
   title              String
-  status             EventStatus @default(DRAFT)
+  status             EventStatus @default(draft)
   stylePreset        String      @default("classic-toon")
   autoPrintEnabled   Boolean     @default(true)
   moderationRequired Boolean     @default(true)
   retentionHours     Int         @default(24)
+  consentVersion     String      @default("v1.0")
   startsAt           DateTime?
   endsAt             DateTime?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  caricatureJobs CaricatureJob[]
-  consentRecords ConsentRecord[]
-  printJobs      PrintJob[]
+  owner         Owner          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  jobs          Job[]
+  creditEntries CreditLedger[]
+  wallDevices   WallDevice[]
 
-  @@index([organizationId])
+  @@index([ownerId])
 }
 
-model ConsentRecord {
-  id             String   @id @default(cuid())
-  organizationId String
-  eventId        String
-  consentVersion String
-  acceptedAt     DateTime @default(now())
-  ipHash         String?
-  userAgent      String?
+model WallDevice {
+  id              String           @id @default(cuid())
+  ownerId         String
+  eventId         String
+  name            String
+  deviceCode      String           @unique
+  status          WallDeviceStatus @default(offline)
+  lastHeartbeatAt DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
-  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner Owner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, eventId])
+}
+
+model Job {
+  id                String    @id @default(cuid())
+  ownerId           String
+  eventId           String
+  status            JobStatus @default(uploaded)
+  guestName         String
+  guestMessage      String?
+  guestEmail        String?
+  deliveryToken     String    @unique
+  selfieKey         String?
+  lineArtKey        String?
+  colorKey          String?
+  printAssetKey     String?
+  rejectionReason   String?
+  errorMessage      String?
+  consentAccepted   Boolean   @default(true)
+  consentVersion    String
+  consentAcceptedAt DateTime  @default(now())
+  consentIpHash     String?
+  consentUserAgent  String?
+  lineArtReadyAt    DateTime?
+  colorReadyAt      DateTime?
+  readyAt           DateTime?
+  printedAt         DateTime?
+  selfiePurgeAt     DateTime?
+  selfiePurgedAt    DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  owner         Owner          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  caricatureJob CaricatureJob?
+  creditEntries CreditLedger[]
 
-  @@index([organizationId, eventId])
-}
-
-model CaricatureJob {
-  id               String              @id @default(cuid())
-  organizationId   String
-  eventId          String
-  consentRecordId  String              @unique
-  status           CaricatureJobStatus @default(PENDING_UPLOAD)
-  guestName        String
-  guestMessage     String?
-  guestEmail       String?
-  deliveryToken    String              @unique
-  selfieKey        String?
-  lineArtKey       String?
-  colorKey         String?
-  printAssetKey    String?
-  rejectionReason  String?
-  errorMessage     String?
-  lineArtReadyAt   DateTime?
-  colorReadyAt     DateTime?
-  completedAt      DateTime?
-  selfiePurgeAt    DateTime?
-  selfiePurgedAt   DateTime?
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-
-  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  consentRecord ConsentRecord @relation(fields: [consentRecordId], references: [id], onDelete: Restrict)
-  printJobs     PrintJob[]
-
-  @@index([organizationId, eventId, status])
+  @@index([ownerId, eventId, status])
   @@index([selfiePurgeAt])
 }
 
-model PrintJob {
-  id             String         @id @default(cuid())
-  organizationId String
-  eventId        String
-  jobId          String
-  status         PrintJobStatus @default(PENDING)
-  printerTarget  String         @default("default")
-  copies         Int            @default(1)
-  attempts       Int            @default(0)
-  errorMessage   String?
-  dispatchedAt   DateTime?
-  printedAt      DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+model CreditLedger {
+  id             String                @id @default(cuid())
+  ownerId        String
+  eventId        String?
+  jobId          String?
+  entryType      CreditLedgerEntryType
+  amount         Int
+  reason         String
+  idempotencyKey String                @unique
+  createdAt      DateTime              @default(now())
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  job          CaricatureJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  owner Owner  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  event Event? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  job   Job?   @relation(fields: [jobId], references: [id], onDelete: SetNull)
 
-  @@index([organizationId, eventId, status])
+  @@index([ownerId, createdAt])
   @@index([jobId])
 }

@@ -1,6 +1,6 @@
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { CARICATURE_JOB_STATUSES } from '@festatoon/shared';
+import { JOB_STATUSES } from '@festatoon/shared';
 
 /**
  * Builds and configures the Fastify API server instance.
@@ -24,7 +24,7 @@ export function buildServer(): FastifyInstance {
 
   app.get('/v1/meta/job-statuses', async () => {
     return {
-      statuses: CARICATURE_JOB_STATUSES,
+      statuses: JOB_STATUSES,
     };
   });
 
