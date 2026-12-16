@@ -394,9 +394,12 @@ export const WallEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('job.ready'),
     eventId: z.string().min(1),
+    eventName: z.string().min(1).default('Evento FestaToon'),
     jobId: z.string().min(1),
     guestName: z.string().min(1),
     guestMessage: z.string().optional(),
+    copies: z.number().int().min(1).max(4).default(1),
+    printEnabled: z.boolean().default(false),
     lineArtUrl: z.string().min(1),
     colorUrl: z.string().min(1),
     deliveryUrl: z.string().min(1),

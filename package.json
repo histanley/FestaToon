@@ -33,6 +33,8 @@
       "@prisma/client",
       "@prisma/engines",
       "argon2",
+      "electron",
+      "electron-builder",
       "esbuild",
       "prisma",
       "sharp"

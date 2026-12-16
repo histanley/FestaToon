@@ -293,9 +293,12 @@ async function runGenerationStage(
     await deps.eventBus.publish({
       type: 'job.ready',
       eventId: updatedJob.eventId,
+      eventName: event.name,
       jobId: updatedJob.id,
       guestName: updatedJob.guestName,
       ...(updatedJob.guestMessage ? { guestMessage: updatedJob.guestMessage } : {}),
+      copies: updatedJob.copies,
+      printEnabled: event.printEnabled,
       lineArtUrl,
       colorUrl,
       deliveryUrl,

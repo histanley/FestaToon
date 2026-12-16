@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FestaToon Wall — Configurações e Impressão</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f19;
+      --surface: #131a2a;
+      --border: #243047;
+      --text: #f3f6fc;
+      --muted: #9aa7bd;
+      --accent: #ff6b35;
+      --danger: #ef4444;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.5rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; display: grid; gap: 1.25rem; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.25rem;
+    }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.9rem; }
+    .field label { font-size: 0.88rem; font-weight: 600; }
+    .input, .select {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .check { display: flex; align-items: center; gap: 0.55rem; margin-bottom: 0.65rem; font-size: 0.92rem; }
+    .actions { display: flex; gap: 0.65rem; flex-wrap: wrap; margin-top: 1rem; }
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 0.6rem 1rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #0b0f19; }
+    .btn-secondary { background: #1e293b; border-color: var(--border); color: var(--text); }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(255, 107, 53, 0.18);
+      color: var(--accent);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .log-list {
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .log-item {
+      padding: 0.65rem 0.8rem;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .log-error { border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .feedback { margin-top: 0.75rem; color: #bbf7d0; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="header">
+      <div>
+        <span class="badge">FestaToon Wall Desktop</span>
+        <h1 style="margin: 0.4rem 0 0;">Configurações do Telão e Impressão</h1>
+        <p style="margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem;">
+          Atalho para abrir esta tela durante o modo kiosk: <code>Ctrl+Shift+S</code> ou <code>F10</code>.
+        </p>
+      </div>
+      <span id="sse-badge" class="badge">Aguardando pareamento</span>
+    </header>
+
+    <section class="card">
+      <h2 style="margin-top: 0;">Pareamento e Impressora</h2>
+      <form id="config-form">
+        <div class="grid">
+          <div class="field">
+            <label for="pairingCode">Código de pareamento (8 caracteres)</label>
+            <input id="pairingCode" class="input" type="text" placeholder="Ex.: AB12CD34" style="text-transform: uppercase;" />
+          </div>
+          <div class="field">
+            <label for="printerName">Impressora padrão para caricaturas</label>
+            <select id="printerName" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="apiBaseUrl">URL da API FestaToon</label>
+            <input id="apiBaseUrl" class="input" type="url" required />
+          </div>
+          <div class="field">
+            <label for="webBaseUrl">URL do Telão Web</label>
+            <input id="webBaseUrl" class="input" type="url" required />
+          </div>
+        </div>
+
+        <label class="check" for="kioskMode">
+          <input id="kioskMode" type="checkbox" />
+          <span>Abrir telão em modo Kiosk (tela cheia travada)</span>
+        </label>
+        <label class="check" for="autoStart">
+          <input id="autoStart" type="checkbox" />
+          <span>Iniciar automaticamente com o Windows</span>
+        </label>
+        <label class="check" for="dryRunPrint">
+          <input id="dryRunPrint" type="checkbox" />
+          <span>Modo simulação (gerar PDF local em vez de enviar para impressora física)</span>
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary">Salvar e abrir Telão</button>
+          <button type="button" id="save-only-btn" class="btn btn-secondary">Salvar configurações</button>
+          <button type="button" id="test-print-btn" class="btn btn-secondary">Testar impressão</button>
+        </div>
+        <div id="feedback" class="feedback"></div>
+      </form>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="header" style="margin-bottom: 0.75rem;">
+          <h2 style="margin: 0;">Fila local de impressão</h2>
+          <button type="button" id="retry-btn" class="btn btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;">
+            Reprocessar falhas
+          </button>
+        </div>
+        <p id="queue-summary" style="color: var(--muted); margin-top: 0;"></p>
+        <div id="queue-list" class="log-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="header" style="margin-bottom: 0.75rem;">
+          <h2 style="margin: 0;">Log visível de erros</h2>
+          <button type="button" id="clear-errors-btn" class="btn btn-danger" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;">
+            Limpar log
+          </button>
+        </div>
+        <div id="error-list" class="log-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('config-form');
+    const pairingInput = document.getElementById('pairingCode');
+    const printerSelect = document.getElementById('printerName');
+    const apiInput = document.getElementById('apiBaseUrl');
+    const webInput = document.getElementById('webBaseUrl');
+    const kioskInput = document.getElementById('kioskMode');
+    const autoStartInput = document.getElementById('autoStart');
+    const dryRunInput = document.getElementById('dryRunPrint');
+    const sseBadge = document.getElementById('sse-badge');
+    const queueSummary = document.getElementById('queue-summary');
+    const queueList = document.getElementById('queue-list');
+    const errorList = document.getElementById('error-list');
+    const feedback = document.getElementById('feedback');
+
+    function renderState(state) {
+      pairingInput.value = state.config.pairingCode || '';
+      apiInput.value = state.config.apiBaseUrl;
+      webInput.value = state.config.webBaseUrl;
+      kioskInput.checked = Boolean(state.config.kioskMode);
+      autoStartInput.checked = Boolean(state.config.autoStart);
+      dryRunInput.checked = Boolean(state.config.dryRunPrint);
+
+      printerSelect.innerHTML = '';
+      const defaultOpt = document.createElement('option');
+      defaultOpt.value = '';
+      defaultOpt.textContent = 'Impressora padrão do Windows';
+      printerSelect.appendChild(defaultOpt);
+
+      for (const printer of state.printers) {
+        const opt = document.createElement('option');
+        opt.value = printer.name;
+        opt.textContent = printer.isDefault ? `${printer.displayName} (Padrão)` : printer.displayName;
+        printerSelect.appendChild(opt);
+      }
+      printerSelect.value = state.config.printerName || '';
+
+      const statusMap = {
+        idle: 'Aguardando pareamento',
+        connecting: 'Conectando ao SSE...',
+        live: 'SSE Conectado',
+        reconnecting: 'Reconectando SSE...',
+      };
+      sseBadge.textContent = statusMap[state.sseStatus] || state.sseStatus;
+
+      const counts = state.queue.counts;
+      queueSummary.textContent = `Pendentes: ${counts.pending} • Impressos: ${counts.printed} • Falhas: ${counts.failed}`;
+
+      queueList.innerHTML = '';
+      if (state.queue.items.length === 0) {
+        queueList.innerHTML = '<div class="log-item" style="color: var(--muted);">Nenhum item na fila local.</div>';
+      } else {
+        for (const item of state.queue.items.slice(0, 20)) {
+          const el = document.createElement('div');
+          el.className = 'log-item';
+          el.textContent = `${item.guestName} (${item.copies}x) — ${item.status} (tentativas: ${item.attempts})`;
+          queueList.appendChild(el);
+        }
+      }
+
+      errorList.innerHTML = '';
+      const allErrors = [...state.queue.errors];
+      if (state.lastSseError) {
+        allErrors.unshift({
+          timestamp: new Date().toISOString(),
+          guestName: 'Stream SSE',
+          attempt: 1,
+          message: state.lastSseError,
+        });
+      }
+
+      if (allErrors.length === 0) {
+        errorList.innerHTML = '<div class="log-item" style="color: var(--muted);">Nenhum erro registrado.</div>';
+      } else {
+        for (const err of allErrors) {
+          const el = document.createElement('div');
+          el.className = 'log-item log-error';
+          el.textContent = `[${new Date(err.timestamp).toLocaleTimeString('pt-BR')}] ${err.guestName} (tentativa ${err.attempt}): ${err.message}`;
+          errorList.appendChild(el);
+        }
+      }
+    }
+
+    function readFormPayload() {
+      return {
+        pairingCode: pairingInput.value.trim().toUpperCase(),
+        printerName: printerSelect.value,
+        apiBaseUrl: apiInput.value.trim(),
+        webBaseUrl: webInput.value.trim(),
+        kioskMode: kioskInput.checked,
+        autoStart: autoStartInput.checked,
+        dryRunPrint: dryRunInput.checked,
+      };
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const state = await window.wallDesktop.saveConfig(readFormPayload());
+      renderState(state);
+      feedback.textContent = 'Configurações salvas! Abrindo telão...';
+      await window.wallDesktop.openWallWindow();
+    });
+
+    document.getElementById('save-only-btn').addEventListener('click', async () => {
+      const state = await window.wallDesktop.saveConfig(readFormPayload());
+      renderState(state);
+      feedback.textContent = 'Configurações salvas com sucesso!';
+    });
+
+    document.getElementById('test-print-btn').addEventListener('click', async () => {
+      feedback.textContent = 'Enviando impressão de teste...';
+      const state = await window.wallDesktop.runTestPrint();
+      renderState(state);
+      feedback.textContent = 'Impressão de teste processada! Confira a fila e o log abaixo.';
+    });
+
+    document.getElementById('retry-btn').addEventListener('click', async () => {
+      const state = await window.wallDesktop.retryFailedPrints();
+      renderState(state);
+    });
+
+    document.getElementById('clear-errors-btn').addEventListener('click', async () => {
+      const state = await window.wallDesktop.clearErrors();
+      renderState(state);
+    });
+
+    window.wallDesktop.onStateUpdated(renderState);
+    window.wallDesktop.getState().then(renderState);
+  </script>
+</body>
+</html>

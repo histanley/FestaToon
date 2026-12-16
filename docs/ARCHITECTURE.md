@@ -31,6 +31,7 @@ flowchart LR
 | Workspace | Caminho | Stack Principal | Papel |
 | --- | --- | --- | --- |
 | `@festatoon/web` | `apps/web` | Next.js 15 (App Router), React 19, TypeScript | Interfaces web: Convidado PWA (`/g/[code]`), Telão (`/wall/[code]`), Entrega (`/c/[token]`), Operador (`/login`, `/dashboard`) |
+| `@festatoon/wall-desktop` | `apps/wall-desktop` | Electron, esbuild, electron-builder | App Windows Kiosk (`/wall/[code]`), auto-start, recuperação de crash e fila persistente de impressão silenciosa |
 | `@festatoon/api` | `apps/api` | Fastify 5, Zod, SSE | API REST, ingestão segura de selfies, leitura de status, stream SSE do Wall e painel admin |
 | `@festatoon/worker` | `apps/worker` | BullMQ, Redis, Sharp/Canvas (marcos futuros) | Pipeline assíncrono de moderação, geração IA em 2 fases, composição para impressão e envio de e-mail |
 | `@festatoon/shared` | `packages/shared` | TypeScript, Zod | Máquina de estados `CaricatureJobStatus`, schemas de entrada e contratos de eventos do Wall |
@@ -129,4 +130,4 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 | **M4** | Pipeline de geração: `CaricatureProvider` e `ModerationProvider` em `@festatoon/ai-provider` (mocks com atraso configurável, rejeição e falha), fila BullMQ/in-memory com retries, timeout, devolução automática de crédito, seleção por `AI_PROVIDER`/`MODERATION_PROVIDER` e SSE (`job.ready`, `job.rejected`, `job.failed`) |
 | **M5** | Telão ao Vivo (`/wall/[code]`) em tela cheia (TV vertical e horizontal): pareamento por código de 8 chars (`WallDevice`), reconexão automática SSE, QR ocioso, revelação em `<canvas>` (line art → fade colorido) em fila FIFO sem sobreposição, mural ao fundo e controles de 1 toque no dashboard (mover/remover) |
 | **M5** | Entrega e Impressão Automática: composição 300 DPI com moldura/QR, `PrintJob` + Print Bridge/adapter, página de entrega `/c/[token]` e disparo de e-mail |
-| **M6** | Painel Admin (`/admin`), autenticação multi-tenant, moderação manual/overrides, reimpressão, métricas do evento e rotina automática de expurgo LGPD |
+| **M6** | `apps/wall-desktop` (Electron + `electron-builder` Windows `.exe`): modo kiosk, auto-start e recuperação pós-crash, impressão silenciosa com template do evento e cópias, fila local persistente offline com retry/backoff, tela de configurações e log visível de erros |

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  assertValidJobTransition,
   CreateWallDeviceSchema,
   PairWallDeviceSchema,
   UpdateWallItemActionSchema,
@@ -158,6 +159,50 @@ export async function registerPublicWallRoutes(
       streamPath: resolved.streamPath,
     });
   });
+
+  app.post<{ Params: { code: string; jobId: string } }>(
+    '/:code/jobs/:jobId/printed',
+    async (request, reply) => {
+      const resolved = await resolveWallState(options.repository, request.params.code);
+      if (!resolved.ok) {
+        return reply.status(resolved.statusCode).send({ message: resolved.message });
+      }
+
+      const job = await options.repository.findJobById(request.params.jobId);
+      if (!job || job.eventId !== resolved.event.id) {
+        return reply.status(404).send({ message: 'Caricatura não encontrada neste evento' });
+      }
+
+      if (job.status === 'printed') {
+        return reply.status(200).send({
+          jobId: job.id,
+          status: job.status,
+          printedAt: job.printedAt,
+        });
+      }
+
+      let nextStatus;
+      try {
+        nextStatus = assertValidJobTransition(job.status, 'printed');
+      } catch {
+        return reply.status(409).send({
+          message: `Não é possível marcar como impressa no estado atual (${job.status})`,
+        });
+      }
+
+      const printedAt = new Date();
+      const updated = await options.repository.updateJobState(job.id, {
+        status: nextStatus,
+        printedAt,
+      });
+
+      return reply.status(200).send({
+        jobId: updated.id,
+        status: updated.status,
+        printedAt: updated.printedAt,
+      });
+    },
+  );
 }
 
 /**

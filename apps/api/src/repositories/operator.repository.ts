@@ -96,6 +96,7 @@ export interface JobRecord {
   lineArtReadyAt: Date | null;
   colorReadyAt: Date | null;
   readyAt: Date | null;
+  printedAt: Date | null;
   wallVisible: boolean;
   wallPosition: number;
   selfiePurgeAt: Date | null;
@@ -131,6 +132,7 @@ export interface UpdateJobStateParams {
   lineArtReadyAt?: Date;
   colorReadyAt?: Date;
   readyAt?: Date;
+  printedAt?: Date;
 }
 
 export interface StoredCreditEntry extends CreditLedgerRecord {
@@ -379,6 +381,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       lineArtReadyAt: null,
       colorReadyAt: null,
       readyAt: null,
+      printedAt: null,
       wallVisible: true,
       wallPosition: 0,
       selfiePurgeAt: params.selfiePurgeAt,
@@ -419,6 +422,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       ...(params.lineArtReadyAt !== undefined ? { lineArtReadyAt: params.lineArtReadyAt } : {}),
       ...(params.colorReadyAt !== undefined ? { colorReadyAt: params.colorReadyAt } : {}),
       ...(params.readyAt !== undefined ? { readyAt: params.readyAt } : {}),
+      ...(params.printedAt !== undefined ? { printedAt: params.printedAt } : {}),
       updatedAt: new Date(),
     };
     this.jobs.set(id, updated);
@@ -690,6 +694,7 @@ export class PrismaOperatorRepository implements OperatorRepository {
     lineArtReadyAt: true,
     colorReadyAt: true,
     readyAt: true,
+    printedAt: true,
     wallVisible: true,
     wallPosition: true,
     selfiePurgeAt: true,
@@ -747,6 +752,7 @@ export class PrismaOperatorRepository implements OperatorRepository {
         ...(params.lineArtReadyAt !== undefined ? { lineArtReadyAt: params.lineArtReadyAt } : {}),
         ...(params.colorReadyAt !== undefined ? { colorReadyAt: params.colorReadyAt } : {}),
         ...(params.readyAt !== undefined ? { readyAt: params.readyAt } : {}),
+        ...(params.printedAt !== undefined ? { printedAt: params.printedAt } : {}),
       },
       select: this.jobSelect,
     });

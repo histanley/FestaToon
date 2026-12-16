@@ -212,5 +212,18 @@ describe('Telão ao vivo (/v1/wall) e controles do mural pelo operador', () => {
       url: `/v1/guest/jobs/${j2.deliveryToken}`,
     });
     expect(guestTrackingRes.statusCode).toBe(200);
+
+    const printedRes = await app.inject({
+      method: 'POST',
+      url: `/v1/wall/${event.shortCode}/jobs/${j1.jobId}/printed`,
+    });
+    expect(printedRes.statusCode).toBe(200);
+    expect((printedRes.json() as { status: string }).status).toBe('printed');
+
+    const printedIdempotentRes = await app.inject({
+      method: 'POST',
+      url: `/v1/wall/${event.shortCode}/jobs/${j1.jobId}/printed`,
+    });
+    expect(printedIdempotentRes.statusCode).toBe(200);
   });
 });
