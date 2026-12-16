@@ -1,0 +1,48 @@
+{
+  "name": "festatoon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SaaS de cabine de caricatura com IA ao vivo (FestaToon)",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm build:packages && pnpm --parallel --filter @festatoon/web --filter @festatoon/api dev",
+    "dev:api": "pnpm --filter @festatoon/api dev",
+    "dev:worker": "pnpm --filter @festatoon/worker dev",
+    "dev:web": "pnpm --filter @festatoon/web dev",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "build:packages": "pnpm --filter \"./packages/*\" build",
+    "build": "pnpm -r build",
+    "lint": "eslint .",
+    "lint:workspaces": "pnpm -r lint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm build:packages && pnpm -r typecheck",
+    "test": "pnpm build:packages && pnpm -r test",
+    "db:validate": "pnpm --filter @festatoon/db prisma:validate",
+    "db:generate": "pnpm --filter @festatoon/db prisma:generate"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.23.0",
+    "@types/node": "^22.14.0",
+    "eslint": "^9.23.0",
+    "eslint-config-prettier": "^10.1.1",
+    "prettier": "^3.5.3",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.28.0",
+    "vitest": "^3.1.1"
+  }
+}

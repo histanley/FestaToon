@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EventStatus {
+  DRAFT
+  LIVE
+  ENDED
+  ARCHIVED
+}
+
+enum CaricatureJobStatus {
+  PENDING_UPLOAD
+  QUEUED
+  MODERATING
+  REJECTED
+  GENERATING_LINEART
+  GENERATING_COLOR
+  COMPLETED
+  FAILED
+}
+
+enum PrintJobStatus {
+  PENDING
+  DISPATCHED
+  PRINTED
+  FAILED
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events         Event[]
+  caricatureJobs CaricatureJob[]
+  consentRecords ConsentRecord[]
+  printJobs      PrintJob[]
+}
+
+model Event {
+  id                 String      @id @default(cuid())
+  organizationId     String
+  slug               String      @unique
+  title              String
+  status             EventStatus @default(DRAFT)
+  stylePreset        String      @default("classic-toon")
+  autoPrintEnabled   Boolean     @default(true)
+  moderationRequired Boolean     @default(true)
+  retentionHours     Int         @default(24)
+  startsAt           DateTime?
+  endsAt             DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  caricatureJobs CaricatureJob[]
+  consentRecords ConsentRecord[]
+  printJobs      PrintJob[]
+
+  @@index([organizationId])
+}
+
+model ConsentRecord {
+  id             String   @id @default(cuid())
+  organizationId String
+  eventId        String
+  consentVersion String
+  acceptedAt     DateTime @default(now())
+  ipHash         String?
+  userAgent      String?
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  caricatureJob CaricatureJob?
+
+  @@index([organizationId, eventId])
+}
+
+model CaricatureJob {
+  id               String              @id @default(cuid())
+  organizationId   String
+  eventId          String
+  consentRecordId  String              @unique
+  status           CaricatureJobStatus @default(PENDING_UPLOAD)
+  guestName        String
+  guestMessage     String?
+  guestEmail       String?
+  deliveryToken    String              @unique
+  selfieKey        String?
+  lineArtKey       String?
+  colorKey         String?
+  printAssetKey    String?
+  rejectionReason  String?
+  errorMessage     String?
+  lineArtReadyAt   DateTime?
+  colorReadyAt     DateTime?
+  completedAt      DateTime?
+  selfiePurgeAt    DateTime?
+  selfiePurgedAt   DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  consentRecord ConsentRecord @relation(fields: [consentRecordId], references: [id], onDelete: Restrict)
+  printJobs     PrintJob[]
+
+  @@index([organizationId, eventId, status])
+  @@index([selfiePurgeAt])
+}
+
+model PrintJob {
+  id             String         @id @default(cuid())
+  organizationId String
+  eventId        String
+  jobId          String
+  status         PrintJobStatus @default(PENDING)
+  printerTarget  String         @default("default")
+  copies         Int            @default(1)
+  attempts       Int            @default(0)
+  errorMessage   String?
+  dispatchedAt   DateTime?
+  printedAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  job          CaricatureJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, eventId, status])
+  @@index([jobId])
+}
