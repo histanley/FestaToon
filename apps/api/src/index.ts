@@ -3,6 +3,7 @@ import {
   createModerationProviderFromEnv,
 } from '@festatoon/ai-provider';
 import { prisma } from '@festatoon/db';
+import { createEmailProviderFromEnv } from './adapters/email.js';
 import {
   MemoryStorageProvider,
   S3StorageProvider,
@@ -23,6 +24,7 @@ import {
   InMemoryGenerationQueue,
   type GenerationQueueAdapter,
 } from './services/generation-worker.js';
+import { RetentionService } from './services/retention.service.js';
 
 const port = Number(process.env.API_PORT ?? 4000);
 const host = process.env.API_HOST ?? '0.0.0.0';
@@ -48,6 +50,8 @@ const storage: StorageProvider =
 
 const moderationProvider = createModerationProviderFromEnv();
 const caricatureProvider = createCaricatureProviderFromEnv();
+const emailProvider = createEmailProviderFromEnv();
+const retentionService = new RetentionService({ repository, storage });
 
 const useBullMq = process.env.QUEUE_MODE === 'bullmq' && Boolean(process.env.REDIS_URL);
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -85,6 +89,8 @@ const generationQueue: GenerationQueueAdapter = useBullMq
 const app = buildServer({
   repository,
   storage,
+  emailProvider,
+  retentionService,
   moderationProvider,
   caricatureProvider,
   eventBus,
@@ -95,8 +101,11 @@ const app = buildServer({
   jobMaxRetries,
 });
 
+const retentionIntervalMs = Number(process.env.RETENTION_CHECK_INTERVAL_MS) || 60 * 60 * 1000;
+
 async function start(): Promise<void> {
   try {
+    retentionService.startScheduler(retentionIntervalMs);
     await app.listen({ port, host });
   } catch (err) {
     app.log.error(err);

@@ -86,6 +86,7 @@ export interface JobRecord {
   selfieKey: string | null;
   lineArtKey: string | null;
   colorKey: string | null;
+  printAssetKey: string | null;
   rejectionReason: string | null;
   errorMessage: string | null;
   consentAccepted: boolean;
@@ -100,8 +101,24 @@ export interface JobRecord {
   wallVisible: boolean;
   wallPosition: number;
   selfiePurgeAt: Date | null;
+  selfiePurgedAt: Date | null;
+  assetsPurgedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface ConsentRecordItem {
+  id: string;
+  ownerId: string;
+  eventId: string;
+  jobId: string;
+  consentVersion: string;
+  privacyPolicyVersion: string;
+  termsVersion: string;
+  accepted: boolean;
+  acceptedAt: Date;
+  ipHash: string | null;
+  userAgent: string | null;
 }
 
 export interface WallDeviceRecord {
@@ -182,7 +199,19 @@ export interface OperatorRepository {
   createJob(params: CreateJobParams): Promise<JobRecord>;
   findJobById(id: string): Promise<JobRecord | null>;
   findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null>;
+  listJobsByEvent(eventId: string): Promise<JobRecord[]>;
   updateJobState(id: string, params: UpdateJobStateParams): Promise<JobRecord>;
+  updateJobGuestEmail(id: string, email: string): Promise<JobRecord>;
+
+  findConsentByJobId(jobId: string): Promise<ConsentRecordItem | null>;
+  listConsentsByEvent(eventId: string): Promise<ConsentRecordItem[]>;
+  listExpiredJobs(now: Date): Promise<JobRecord[]>;
+  anonymizeAndMarkJobPurged(jobId: string, purgedAt: Date): Promise<JobRecord>;
+  purgeEventPersonalRecords(eventId: string): Promise<{
+    removedJobs: number;
+    removedConsents: number;
+    removedWallDevices: number;
+  }>;
 
   listOwnerCreditEntries(ownerId: string): Promise<StoredCreditEntry[]>;
   getOwnerCreditBalance(ownerId: string): Promise<number>;
@@ -225,6 +254,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
   private readonly refreshTokens = new Map<string, RefreshTokenRecord>();
   private readonly events = new Map<string, EventRecord>();
   private readonly jobs = new Map<string, JobRecord>();
+  private readonly consents = new Map<string, ConsentRecordItem>();
   private readonly wallDevices = new Map<string, WallDeviceRecord>();
   private readonly creditEntries: StoredCreditEntry[] = [];
 
@@ -353,6 +383,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
   }
 
   async deleteEvent(id: string): Promise<void> {
+    await this.purgeEventPersonalRecords(id);
     this.events.delete(id);
   }
 
@@ -371,6 +402,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       selfieKey: params.selfieKey,
       lineArtKey: null,
       colorKey: null,
+      printAssetKey: null,
       rejectionReason: null,
       errorMessage: null,
       consentAccepted: params.consentAccepted,
@@ -385,10 +417,28 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       wallVisible: true,
       wallPosition: 0,
       selfiePurgeAt: params.selfiePurgeAt,
+      selfiePurgedAt: null,
+      assetsPurgedAt: null,
       createdAt: now,
       updatedAt: now,
     };
     this.jobs.set(record.id, record);
+
+    const consent: ConsentRecordItem = {
+      id: `con_${randomUUID()}`,
+      ownerId: params.ownerId,
+      eventId: params.eventId,
+      jobId: record.id,
+      consentVersion: params.consentVersion,
+      privacyPolicyVersion: 'v1.0',
+      termsVersion: 'v1.0',
+      accepted: params.consentAccepted,
+      acceptedAt: now,
+      ipHash: params.consentIpHash,
+      userAgent: params.consentUserAgent,
+    };
+    this.consents.set(record.id, consent);
+
     return { ...record };
   }
 
@@ -404,6 +454,13 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       }
     }
     return null;
+  }
+
+  async listJobsByEvent(eventId: string): Promise<JobRecord[]> {
+    return Array.from(this.jobs.values())
+      .filter((job) => job.eventId === eventId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((job) => ({ ...job }));
   }
 
   async updateJobState(id: string, params: UpdateJobStateParams): Promise<JobRecord> {
@@ -427,6 +484,124 @@ export class InMemoryOperatorRepository implements OperatorRepository {
     };
     this.jobs.set(id, updated);
     return { ...updated };
+  }
+
+  async updateJobGuestEmail(id: string, email: string): Promise<JobRecord> {
+    const existing = this.jobs.get(id);
+    if (!existing) {
+      throw new Error(`Job não encontrado: ${id}`);
+    }
+    const updated: JobRecord = {
+      ...existing,
+      guestEmail: email.trim().toLowerCase(),
+      updatedAt: new Date(),
+    };
+    this.jobs.set(id, updated);
+    return { ...updated };
+  }
+
+  async findConsentByJobId(jobId: string): Promise<ConsentRecordItem | null> {
+    const consent = this.consents.get(jobId);
+    return consent ? { ...consent } : null;
+  }
+
+  async listConsentsByEvent(eventId: string): Promise<ConsentRecordItem[]> {
+    return Array.from(this.consents.values())
+      .filter((item) => item.eventId === eventId)
+      .sort((a, b) => b.acceptedAt.getTime() - a.acceptedAt.getTime())
+      .map((item) => ({ ...item }));
+  }
+
+  async listExpiredJobs(now: Date): Promise<JobRecord[]> {
+    return Array.from(this.jobs.values())
+      .filter(
+        (job) =>
+          job.selfiePurgeAt !== null &&
+          job.selfiePurgeAt.getTime() <= now.getTime() &&
+          job.assetsPurgedAt === null,
+      )
+      .map((job) => ({ ...job }));
+  }
+
+  async anonymizeAndMarkJobPurged(jobId: string, purgedAt: Date): Promise<JobRecord> {
+    const existing = this.jobs.get(jobId);
+    if (!existing) {
+      throw new Error(`Job não encontrado: ${jobId}`);
+    }
+
+    const updated: JobRecord = {
+      ...existing,
+      guestName: 'Convidado removido',
+      guestMessage: null,
+      guestEmail: null,
+      selfieKey: null,
+      lineArtKey: null,
+      colorKey: null,
+      printAssetKey: null,
+      consentIpHash: null,
+      consentUserAgent: null,
+      wallVisible: false,
+      selfiePurgedAt: existing.selfiePurgedAt ?? purgedAt,
+      assetsPurgedAt: purgedAt,
+      updatedAt: purgedAt,
+    };
+    this.jobs.set(jobId, updated);
+
+    const consent = this.consents.get(jobId);
+    if (consent) {
+      this.consents.set(jobId, {
+        ...consent,
+        ipHash: null,
+        userAgent: null,
+      });
+    }
+
+    return { ...updated };
+  }
+
+  async purgeEventPersonalRecords(eventId: string): Promise<{
+    removedJobs: number;
+    removedConsents: number;
+    removedWallDevices: number;
+  }> {
+    let removedConsents = 0;
+    for (const [jobId, consent] of this.consents.entries()) {
+      if (consent.eventId === eventId) {
+        this.consents.delete(jobId);
+        removedConsents += 1;
+      }
+    }
+
+    const removedJobIds = new Set<string>();
+    for (const [jobId, job] of this.jobs.entries()) {
+      if (job.eventId === eventId) {
+        removedJobIds.add(jobId);
+        this.jobs.delete(jobId);
+      }
+    }
+
+    let removedWallDevices = 0;
+    for (const [deviceId, device] of this.wallDevices.entries()) {
+      if (device.eventId === eventId) {
+        this.wallDevices.delete(deviceId);
+        removedWallDevices += 1;
+      }
+    }
+
+    for (const entry of this.creditEntries) {
+      if (entry.eventId === eventId) {
+        entry.eventId = null;
+      }
+      if (entry.jobId && removedJobIds.has(entry.jobId)) {
+        entry.jobId = null;
+      }
+    }
+
+    return {
+      removedJobs: removedJobIds.size,
+      removedConsents,
+      removedWallDevices,
+    };
   }
 
   async listOwnerCreditEntries(ownerId: string): Promise<StoredCreditEntry[]> {
@@ -684,6 +859,7 @@ export class PrismaOperatorRepository implements OperatorRepository {
     selfieKey: true,
     lineArtKey: true,
     colorKey: true,
+    printAssetKey: true,
     rejectionReason: true,
     errorMessage: true,
     consentAccepted: true,
@@ -698,29 +874,50 @@ export class PrismaOperatorRepository implements OperatorRepository {
     wallVisible: true,
     wallPosition: true,
     selfiePurgeAt: true,
+    selfiePurgedAt: true,
+    assetsPurgedAt: true,
     createdAt: true,
     updatedAt: true,
   } as const;
 
   async createJob(params: CreateJobParams): Promise<JobRecord> {
-    return this.prisma.job.create({
-      data: {
-        ownerId: params.ownerId,
-        eventId: params.eventId,
-        status: 'uploaded',
-        guestName: params.guestName,
-        guestMessage: params.guestMessage,
-        guestEmail: params.guestEmail,
-        copies: params.copies,
-        deliveryToken: params.deliveryToken,
-        selfieKey: params.selfieKey,
-        consentAccepted: params.consentAccepted,
-        consentVersion: params.consentVersion,
-        consentIpHash: params.consentIpHash,
-        consentUserAgent: params.consentUserAgent,
-        selfiePurgeAt: params.selfiePurgeAt,
-      },
-      select: this.jobSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const job = await tx.job.create({
+        data: {
+          ownerId: params.ownerId,
+          eventId: params.eventId,
+          status: 'uploaded',
+          guestName: params.guestName,
+          guestMessage: params.guestMessage,
+          guestEmail: params.guestEmail,
+          copies: params.copies,
+          deliveryToken: params.deliveryToken,
+          selfieKey: params.selfieKey,
+          consentAccepted: params.consentAccepted,
+          consentVersion: params.consentVersion,
+          consentIpHash: params.consentIpHash,
+          consentUserAgent: params.consentUserAgent,
+          selfiePurgeAt: params.selfiePurgeAt,
+        },
+        select: this.jobSelect,
+      });
+
+      await tx.consentRecord.create({
+        data: {
+          ownerId: params.ownerId,
+          eventId: params.eventId,
+          jobId: job.id,
+          consentVersion: params.consentVersion,
+          privacyPolicyVersion: 'v1.0',
+          termsVersion: 'v1.0',
+          accepted: params.consentAccepted,
+          acceptedAt: job.consentAcceptedAt,
+          ipHash: params.consentIpHash,
+          userAgent: params.consentUserAgent,
+        },
+      });
+
+      return job;
     });
   }
 
@@ -734,6 +931,14 @@ export class PrismaOperatorRepository implements OperatorRepository {
   async findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null> {
     return this.prisma.job.findUnique({
       where: { deliveryToken },
+      select: this.jobSelect,
+    });
+  }
+
+  async listJobsByEvent(eventId: string): Promise<JobRecord[]> {
+    return this.prisma.job.findMany({
+      where: { eventId },
+      orderBy: { createdAt: 'desc' },
       select: this.jobSelect,
     });
   }
@@ -755,6 +960,87 @@ export class PrismaOperatorRepository implements OperatorRepository {
         ...(params.printedAt !== undefined ? { printedAt: params.printedAt } : {}),
       },
       select: this.jobSelect,
+    });
+  }
+
+  async updateJobGuestEmail(id: string, email: string): Promise<JobRecord> {
+    return this.prisma.job.update({
+      where: { id },
+      data: { guestEmail: email.trim().toLowerCase() },
+      select: this.jobSelect,
+    });
+  }
+
+  async findConsentByJobId(jobId: string): Promise<ConsentRecordItem | null> {
+    return this.prisma.consentRecord.findUnique({
+      where: { jobId },
+    });
+  }
+
+  async listConsentsByEvent(eventId: string): Promise<ConsentRecordItem[]> {
+    return this.prisma.consentRecord.findMany({
+      where: { eventId },
+      orderBy: { acceptedAt: 'desc' },
+    });
+  }
+
+  async listExpiredJobs(now: Date): Promise<JobRecord[]> {
+    return this.prisma.job.findMany({
+      where: {
+        selfiePurgeAt: { lte: now },
+        assetsPurgedAt: null,
+      },
+      select: this.jobSelect,
+    });
+  }
+
+  async anonymizeAndMarkJobPurged(jobId: string, purgedAt: Date): Promise<JobRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.job.update({
+        where: { id: jobId },
+        data: {
+          guestName: 'Convidado removido',
+          guestMessage: null,
+          guestEmail: null,
+          selfieKey: null,
+          lineArtKey: null,
+          colorKey: null,
+          printAssetKey: null,
+          consentIpHash: null,
+          consentUserAgent: null,
+          wallVisible: false,
+          selfiePurgedAt: purgedAt,
+          assetsPurgedAt: purgedAt,
+        },
+        select: this.jobSelect,
+      });
+
+      await tx.consentRecord.updateMany({
+        where: { jobId },
+        data: {
+          ipHash: null,
+          userAgent: null,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async purgeEventPersonalRecords(eventId: string): Promise<{
+    removedJobs: number;
+    removedConsents: number;
+    removedWallDevices: number;
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      const deletedConsents = await tx.consentRecord.deleteMany({ where: { eventId } });
+      const deletedJobs = await tx.job.deleteMany({ where: { eventId } });
+      const deletedDevices = await tx.wallDevice.deleteMany({ where: { eventId } });
+      return {
+        removedJobs: deletedJobs.count,
+        removedConsents: deletedConsents.count,
+        removedWallDevices: deletedDevices.count,
+      };
     });
   }
 

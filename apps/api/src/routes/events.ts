@@ -3,11 +3,13 @@ import { CreateEventSchema, UpdateEventSchema } from '@festatoon/shared';
 import { generateShortCode } from '../lib/short-code.js';
 import type { OperatorRepository } from '../repositories/operator.repository.js';
 import type { AuthService } from '../services/auth.service.js';
+import type { RetentionService } from '../services/retention.service.js';
 import { requireAuthOwner } from './auth.js';
 
 export interface EventRoutesOptions {
   repository: OperatorRepository;
   authService: AuthService;
+  retentionService?: RetentionService;
 }
 
 const MAX_SHORT_CODE_ATTEMPTS = 8;
@@ -118,7 +120,11 @@ export async function registerEventRoutes(
       });
     }
 
-    await options.repository.deleteEvent(existing.id);
+    if (options.retentionService) {
+      await options.retentionService.deleteEventWithAssets(existing.id);
+    } else {
+      await options.repository.deleteEvent(existing.id);
+    }
     return reply.status(204).send();
   });
 }

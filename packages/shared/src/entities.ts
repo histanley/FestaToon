@@ -172,10 +172,26 @@ export const JobSchema = z.object({
   wallPosition: z.number().int().default(0),
   selfiePurgeAt: z.coerce.date().nullable().optional(),
   selfiePurgedAt: z.coerce.date().nullable().optional(),
+  assetsPurgedAt: z.coerce.date().nullable().optional(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
 export type Job = z.infer<typeof JobSchema>;
+
+export const ConsentRecordSchema = z.object({
+  id: z.string().min(1),
+  ownerId: z.string().min(1),
+  eventId: z.string().min(1),
+  jobId: z.string().min(1),
+  consentVersion: z.string().trim().min(1).max(32),
+  privacyPolicyVersion: z.string().trim().min(1).max(32).default('v1.0'),
+  termsVersion: z.string().trim().min(1).max(32).default('v1.0'),
+  accepted: z.boolean(),
+  acceptedAt: z.coerce.date(),
+  ipHash: z.string().nullable().optional(),
+  userAgent: z.string().nullable().optional(),
+});
+export type ConsentRecord = z.infer<typeof ConsentRecordSchema>;
 
 export const CreditLedgerEntrySchema = z
   .object({
@@ -364,6 +380,7 @@ export const GuestJobTrackingSchema = z.object({
   eventCode: z.string().min(1),
   guestName: z.string().min(1),
   guestMessage: z.string().nullable().optional(),
+  guestEmail: z.string().email().nullable().optional(),
   status: JobStatusSchema,
   copies: z.number().int().min(1),
   deliveryToken: z.string().min(1),
@@ -372,9 +389,54 @@ export const GuestJobTrackingSchema = z.object({
   colorUrl: z.string().min(1).nullable().optional(),
   rejectionReason: z.string().nullable().optional(),
   errorMessage: z.string().nullable().optional(),
+  consentVersion: z.string().optional(),
+  consentAcceptedAt: z.coerce.date().optional(),
+  assetsPurgedAt: z.coerce.date().nullable().optional(),
   createdAt: z.coerce.date(),
 });
 export type GuestJobTracking = z.infer<typeof GuestJobTrackingSchema>;
+
+export const SendGuestEmailSchema = z.object({
+  email: z.string().trim().email('Informe um e-mail válido').max(200).toLowerCase(),
+});
+export type SendGuestEmailInput = z.infer<typeof SendGuestEmailSchema>;
+
+export const EventGalleryItemSchema = z.object({
+  jobId: z.string().min(1),
+  guestName: z.string().min(1),
+  guestMessage: z.string().nullable().optional(),
+  guestEmail: z.string().email().nullable().optional(),
+  status: JobStatusSchema,
+  deliveryToken: z.string().min(1),
+  deliveryUrl: z.string().min(1),
+  colorUrl: z.string().min(1).nullable(),
+  lineArtUrl: z.string().min(1).nullable(),
+  wallVisible: z.boolean(),
+  wallPosition: z.number().int(),
+  consentVersion: z.string().min(1),
+  consentAcceptedAt: z.coerce.date(),
+  readyAt: z.coerce.date().nullable().optional(),
+  assetsPurgedAt: z.coerce.date().nullable().optional(),
+  createdAt: z.coerce.date(),
+});
+export type EventGalleryItem = z.infer<typeof EventGalleryItemSchema>;
+
+export const EventPurgeResultSchema = z.object({
+  eventId: z.string().min(1),
+  deletedStorageKeys: z.number().int().nonnegative(),
+  removedJobs: z.number().int().nonnegative(),
+  removedConsents: z.number().int().nonnegative(),
+  archived: z.boolean(),
+  purgedAt: z.coerce.date(),
+});
+export type EventPurgeResult = z.infer<typeof EventPurgeResultSchema>;
+
+export const RetentionRunResultSchema = z.object({
+  checkedAt: z.coerce.date(),
+  purgedJobs: z.number().int().nonnegative(),
+  deletedStorageKeys: z.number().int().nonnegative(),
+});
+export type RetentionRunResult = z.infer<typeof RetentionRunResultSchema>;
 
 export const WallEventSchema = z.discriminatedUnion('type', [
   z.object({

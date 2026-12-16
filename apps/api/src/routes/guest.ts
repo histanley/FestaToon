@@ -3,7 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import {
   CreateGuestJobSchema,
   PresignUploadRequestSchema,
+  SendGuestEmailSchema,
 } from '@festatoon/shared';
+import type { EmailProvider } from '../adapters/email.js';
 import {
   MemoryStorageProvider,
   type StorageProvider,
@@ -22,12 +24,23 @@ export interface GuestRoutesOptions {
   repository: OperatorRepository;
   storage: StorageProvider;
   rateLimiter: GuestRateLimiter;
+  emailProvider: EmailProvider;
+  webPublicUrl?: string;
   generationQueue?: GenerationQueueAdapter;
   maxUploadBytes?: number;
   maxImageDimension?: number;
 }
 
 const MAX_COPIES = 4;
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
 
 /**
  * Registra os endpoints públicos do convidado (evento, URL pré-assinada, sanitização e tracking).
@@ -307,6 +320,7 @@ export async function registerGuestRoutes(
         eventCode: event?.shortCode ?? '',
         guestName: job.guestName,
         guestMessage: job.guestMessage,
+        guestEmail: job.guestEmail,
         status: job.status,
         copies: job.copies,
         deliveryToken: job.deliveryToken,
@@ -315,12 +329,15 @@ export async function registerGuestRoutes(
         colorUrl: job.colorKey ? `/v1/guest/jobs/${job.deliveryToken}/assets/color` : null,
         rejectionReason: job.rejectionReason,
         errorMessage: job.errorMessage,
+        consentVersion: job.consentVersion,
+        consentAcceptedAt: job.consentAcceptedAt,
+        assetsPurgedAt: job.assetsPurgedAt,
         createdAt: job.createdAt,
       },
     });
   });
 
-  app.get<{ Params: { deliveryToken: string; kind: string } }>(
+  app.get<{ Params: { deliveryToken: string; kind: string }; Querystring: { download?: string } }>(
     '/jobs/:deliveryToken/assets/:kind',
     async (request, reply) => {
       const { deliveryToken, kind } = request.params;
@@ -333,6 +350,12 @@ export async function registerGuestRoutes(
         return reply.status(404).send({ message: 'Caricatura não encontrada' });
       }
 
+      if (job.assetsPurgedAt) {
+        return reply.status(410).send({
+          message: 'Os arquivos desta caricatura foram removidos conforme a política de retenção LGPD',
+        });
+      }
+
       const assetKey = kind === 'lineart' ? job.lineArtKey : job.colorKey;
       if (!assetKey) {
         return reply.status(404).send({ message: 'Arte ainda não disponível' });
@@ -343,7 +366,111 @@ export async function registerGuestRoutes(
         return reply.status(404).send({ message: 'Arquivo de arte não encontrado no storage' });
       }
 
+      const shouldDownload =
+        request.query.download === '1' || request.query.download === 'true';
+      if (shouldDownload) {
+        reply.header(
+          'Content-Disposition',
+          `attachment; filename="festatoon-${deliveryToken}-${kind}.png"`,
+        );
+      }
+
       return reply.header('Cache-Control', 'private, max-age=300').type('image/png').send(buffer);
+    },
+  );
+
+  app.post<{ Params: { deliveryToken: string } }>(
+    '/jobs/:deliveryToken/email',
+    async (request, reply) => {
+      const job = await options.repository.findJobByDeliveryToken(request.params.deliveryToken);
+      if (!job) {
+        return reply.status(404).send({ message: 'Caricatura não encontrada' });
+      }
+
+      if (job.assetsPurgedAt) {
+        return reply.status(410).send({
+          message: 'Esta caricatura já foi expirada e removida conforme a política LGPD',
+        });
+      }
+
+      const limit = options.rateLimiter.checkAndConsume({
+        ip: request.ip,
+        eventId: job.eventId,
+      });
+      if (!limit.allowed) {
+        return reply.status(429).send({
+          message: `Muitas solicitações de envio. Aguarde ${limit.retryAfterSeconds}s e tente novamente`,
+        });
+      }
+
+      const parsed = SendGuestEmailSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({
+          message: parsed.error.issues[0]?.message ?? 'Informe um e-mail válido',
+          issues: parsed.error.issues,
+        });
+      }
+
+      if ((job.status !== 'ready' && job.status !== 'printed') || !job.colorKey) {
+        return reply.status(409).send({
+          message: 'Sua caricatura ainda está em processamento. Aguarde ficar pronta para enviar por e-mail',
+        });
+      }
+
+      const colorBuffer = await options.storage.getObject(job.colorKey);
+      if (!colorBuffer) {
+        return reply.status(404).send({
+          message: 'Arquivo da caricatura não encontrado no storage',
+        });
+      }
+
+      const event = await options.repository.findEventById(job.eventId);
+      const eventName = event?.name ?? 'FestaToon';
+      const baseWebUrl = (
+        options.webPublicUrl ??
+        process.env.WEB_PUBLIC_URL ??
+        'http://localhost:3000'
+      ).replace(/\/+$/, '');
+      const deliveryLink = `${baseWebUrl}/c/${job.deliveryToken}`;
+
+      const safeGuestName = escapeHtml(job.guestName);
+      const safeEventName = escapeHtml(eventName);
+
+      const sendResult = await options.emailProvider.send({
+        to: parsed.data.email,
+        subject: `Sua caricatura FestaToon — ${eventName}`,
+        text: [
+          `Olá, ${job.guestName}!`,
+          '',
+          `Sua caricatura do evento ${eventName} está anexada neste e-mail.`,
+          `Você também pode visualizar ou baixar em tamanho real pelo link: ${deliveryLink}`,
+          '',
+          'Obrigado por participar com o FestaToon!',
+        ].join('\n'),
+        html: [
+          `<div style="font-family: Arial, sans-serif; color: #111827; max-width: 560px; margin: 0 auto;">`,
+          `<h2 style="color: #ea580c;">Olá, ${safeGuestName}!</h2>`,
+          `<p>Sua caricatura gerada ao vivo no evento <strong>${safeEventName}</strong> ficou pronta e segue em anexo em tamanho real.</p>`,
+          `<p><a href="${deliveryLink}" style="display: inline-block; padding: 10px 18px; background: #ea580c; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">Abrir página da caricatura</a></p>`,
+          `<p style="color: #6b7280; font-size: 12px;">Link direto: ${escapeHtml(deliveryLink)}</p>`,
+          `</div>`,
+        ].join(''),
+        attachments: [
+          {
+            filename: `festatoon-${job.deliveryToken}.png`,
+            content: colorBuffer,
+            contentType: 'image/png',
+          },
+        ],
+      });
+
+      await options.repository.updateJobGuestEmail(job.id, parsed.data.email);
+
+      return reply.status(200).send({
+        ok: true,
+        sentTo: parsed.data.email,
+        messageId: sendResult.messageId,
+      });
     },
   );
 }

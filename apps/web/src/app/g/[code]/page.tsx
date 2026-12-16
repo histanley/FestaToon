@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ALLOWED_UPLOAD_MIME_TYPES,
@@ -285,7 +286,18 @@ export default function GuestBoothPage({ params }: { params: Promise<{ code: str
               Ao continuar, você autoriza o uso temporário da sua selfie exclusivamente para gerar
               sua caricatura com IA, exibi-la no telão deste evento e disponibilizar o download
               digital. Removemos metadados de localização (EXIF/GPS) antes de armazenar e excluímos
-              a foto original automaticamente após o evento.
+              a foto original automaticamente após o evento. Consulte nossa{' '}
+              <Link
+                href="/privacidade"
+                style={{ color: 'var(--accent)', textDecoration: 'underline' }}
+              >
+                Política de Privacidade
+              </Link>{' '}
+              e os{' '}
+              <Link href="/termos" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>
+                Termos de Uso
+              </Link>
+              .
             </p>
           </div>
 

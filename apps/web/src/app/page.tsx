@@ -4,7 +4,7 @@ import { JOB_STATUSES } from '@festatoon/shared';
 export default function HomePage() {
   return (
     <main className="container">
-      <span className="badge">Marco 0 — Fundação</span>
+      <span className="badge">FestaToon — Cabine de Caricatura IA ao Vivo</span>
       <h1 style={{ marginTop: '0.75rem', marginBottom: '0.5rem' }}>FestaToon</h1>
       <p style={{ color: 'var(--muted)', maxWidth: '62ch', lineHeight: 1.6 }}>
         Cabine de caricatura com IA ao vivo para eventos: o convidado lê o QR no telão, envia sua
@@ -46,6 +46,24 @@ export default function HomePage() {
         <h3 style={{ marginTop: 0 }}>Estados do Pipeline (`@festatoon/shared`)</h3>
         <p style={{ color: 'var(--muted)', marginBottom: 0 }}>{JOB_STATUSES.join(' → ')}</p>
       </section>
+
+      <footer
+        style={{
+          marginTop: '1.75rem',
+          color: 'var(--muted)',
+          fontSize: '0.88rem',
+          display: 'flex',
+          gap: '1rem',
+          flexWrap: 'wrap',
+        }}
+      >
+        <Link href="/privacidade" style={{ textDecoration: 'underline' }}>
+          Política de Privacidade (LGPD)
+        </Link>
+        <Link href="/termos" style={{ textDecoration: 'underline' }}>
+          Termos de Uso
+        </Link>
+      </footer>
     </main>
   );
 }

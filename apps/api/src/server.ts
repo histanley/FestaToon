@@ -7,6 +7,7 @@ import {
   type ModerationProvider,
 } from '@festatoon/ai-provider';
 import { JOB_STATUSES } from '@festatoon/shared';
+import { MockEmailProvider, type EmailProvider } from './adapters/email.js';
 import {
   MemoryStorageProvider,
   type StorageProvider,
@@ -18,6 +19,7 @@ import {
 } from './repositories/operator.repository.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerEventRoutes } from './routes/events.js';
+import { registerGalleryRoutes } from './routes/gallery.js';
 import { registerGuestRoutes } from './routes/guest.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import {
@@ -33,15 +35,19 @@ import {
   InMemoryGenerationQueue,
   type GenerationQueueAdapter,
 } from './services/generation-worker.js';
+import { RetentionService } from './services/retention.service.js';
 
 export interface BuildServerOptions {
   repository?: OperatorRepository;
   storage?: StorageProvider;
+  emailProvider?: EmailProvider;
+  retentionService?: RetentionService;
   guestRateLimiter?: GuestRateLimiter;
   moderationProvider?: ModerationProvider;
   caricatureProvider?: CaricatureProvider;
   eventBus?: EventStreamBus;
   generationQueue?: GenerationQueueAdapter;
+  webPublicUrl?: string;
   maxUploadBytes?: number;
   maxImageDimension?: number;
   generationTimeoutMs?: number;
@@ -62,6 +68,9 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
 
   const repository = options?.repository ?? new InMemoryOperatorRepository();
   const storage = options?.storage ?? new MemoryStorageProvider();
+  const emailProvider = options?.emailProvider ?? new MockEmailProvider();
+  const retentionService =
+    options?.retentionService ?? new RetentionService({ repository, storage });
   const guestRateLimiter = options?.guestRateLimiter ?? new GuestRateLimiter();
   const moderationProvider =
     options?.moderationProvider ?? createModerationProviderFromEnv();
@@ -127,6 +136,19 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
       await registerEventRoutes(instance, {
         repository,
         authService,
+        retentionService,
+      });
+    },
+    { prefix: '/v1/events' },
+  );
+
+  app.register(
+    async (instance) => {
+      await registerGalleryRoutes(instance, {
+        repository,
+        storage,
+        authService,
+        retentionService,
       });
     },
     { prefix: '/v1/events' },
@@ -169,6 +191,8 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
         repository,
         storage,
         rateLimiter: guestRateLimiter,
+        emailProvider,
+        webPublicUrl: options?.webPublicUrl,
         generationQueue,
         maxUploadBytes: options?.maxUploadBytes,
         maxImageDimension: options?.maxImageDimension,
@@ -178,6 +202,7 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
   );
 
   app.addHook('onClose', async () => {
+    retentionService.stopScheduler();
     await generationQueue.close();
     await eventBus.close();
   });

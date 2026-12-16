@@ -8,6 +8,7 @@ import {
   EVENT_STATUSES,
   EVENT_THEMES,
   type Event,
+  type EventGalleryItem,
   type EventStatus,
   type EventTheme,
   type WallDevice,
@@ -18,11 +19,15 @@ import {
   createWallDevice,
   deleteEvent,
   deleteWallDevice,
+  downloadEventGalleryZip,
+  downloadEventMuralPng,
   getApiBaseUrl,
   getEvent,
+  listEventGallery,
   listEventWallItems,
   listWallDevices,
   loadStoredSession,
+  purgeEventData,
   updateEvent,
   updateEventWallItem,
 } from '../../../../lib/api-client';
@@ -63,7 +68,12 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
   const [newDeviceName, setNewDeviceName] = useState('');
   const [creatingDevice, setCreatingDevice] = useState(false);
   const [muralItems, setMuralItems] = useState<WallMuralItem[]>([]);
+  const [galleryItems, setGalleryItems] = useState<EventGalleryItem[]>([]);
+  const [consentsCount, setConsentsCount] = useState(0);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [exportingZip, setExportingZip] = useState(false);
+  const [exportingMural, setExportingMural] = useState(false);
+  const [purgingEvent, setPurgingEvent] = useState(false);
 
   useEffect(() => {
     const session = loadStoredSession();
@@ -75,10 +85,11 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
     let cancelled = false;
     async function load() {
       try {
-        const [fetched, devices, items] = await Promise.all([
+        const [fetched, devices, items, gallery] = await Promise.all([
           getEvent(id),
           listWallDevices(id),
           listEventWallItems(id),
+          listEventGallery(id),
         ]);
         if (!cancelled) {
           setEventData(fetched);
@@ -90,6 +101,8 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
           setGuestUrl(`${window.location.origin}/g/${fetched.shortCode}`);
           setWallDevices(devices);
           setMuralItems(items);
+          setGalleryItems(gallery.items);
+          setConsentsCount(gallery.consentsCount);
         }
       } catch (err) {
         if (!cancelled) {
@@ -171,7 +184,11 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   async function handleDelete() {
-    if (!window.confirm('Tem certeza que deseja excluir este evento?')) {
+    if (
+      !window.confirm(
+        'Tem certeza que deseja excluir este evento? Todos os arquivos do storage, caricaturas e dados pessoais serão removidos permanentemente.',
+      )
+    ) {
       return;
     }
 
@@ -180,6 +197,90 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
       router.push('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível excluir o evento');
+    }
+  }
+
+  function triggerBlobDownload(blob: Blob, filename: string) {
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  async function handleRefreshGallery() {
+    try {
+      const gallery = await listEventGallery(id);
+      setGalleryItems(gallery.items);
+      setConsentsCount(gallery.consentsCount);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar galeria do evento');
+    }
+  }
+
+  async function handleDownloadZip() {
+    if (!eventData) {
+      return;
+    }
+    setError(null);
+    setFeedback(null);
+    setExportingZip(true);
+    try {
+      const blob = await downloadEventGalleryZip(id);
+      triggerBlobDownload(blob, `festatoon-${eventData.shortCode}-galeria.zip`);
+      setFeedback('Download em lote (.zip) iniciado com sucesso!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao gerar arquivo .zip do evento');
+    } finally {
+      setExportingZip(false);
+    }
+  }
+
+  async function handleDownloadMuralPng() {
+    if (!eventData) {
+      return;
+    }
+    setError(null);
+    setFeedback(null);
+    setExportingMural(true);
+    try {
+      const blob = await downloadEventMuralPng(id);
+      triggerBlobDownload(blob, `festatoon-${eventData.shortCode}-mural.png`);
+      setFeedback('Mural em alta resolução (PNG) gerado com sucesso!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao gerar o mural PNG do evento');
+    } finally {
+      setExportingMural(false);
+    }
+  }
+
+  async function handlePurgeEvent() {
+    if (
+      !window.confirm(
+        'Ação irreversível (LGPD): apagar todas as selfies, caricaturas do storage, consentimentos e dados pessoais deste evento?',
+      )
+    ) {
+      return;
+    }
+
+    setError(null);
+    setFeedback(null);
+    setPurgingEvent(true);
+    try {
+      const result = await purgeEventData(id);
+      setStatus('archived');
+      setEventData((prev) => (prev ? { ...prev, status: 'archived' } : prev));
+      setMuralItems([]);
+      setGalleryItems([]);
+      setConsentsCount(0);
+      setFeedback(
+        `Expurgo concluído: ${result.deletedStorageKeys} arquivo(s) removido(s) do storage, ${result.removedJobs} pedido(s) e ${result.removedConsents} registro(s) de consentimento apagados.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao apagar os dados do evento');
+    } finally {
+      setPurgingEvent(false);
     }
   }
 
@@ -626,6 +727,136 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
           )}
         </section>
       </div>
+
+      <section className="card" style={{ marginTop: '1.25rem' }}>
+        <div className="header-bar" style={{ marginBottom: '0.75rem' }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Galeria &amp; Pós-Evento (LGPD)</h2>
+            <p style={{ color: 'var(--muted)', fontSize: '0.88rem', margin: '0.25rem 0 0' }}>
+              {galleryItems.length} pedido(s) • {consentsCount} registro(s) de consentimento LGPD
+              armazenado(s)
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void handleRefreshGallery()}
+            >
+              Atualizar galeria
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={exportingZip || galleryItems.length === 0}
+              onClick={() => void handleDownloadZip()}
+            >
+              {exportingZip ? 'Gerando .zip...' : 'Baixar todas (.zip)'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={exportingMural}
+              onClick={() => void handleDownloadMuralPng()}
+            >
+              {exportingMural ? 'Gerando mural...' : 'Baixar Mural PNG (Alta Res.)'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={purgingEvent}
+              onClick={() => void handlePurgeEvent()}
+            >
+              {purgingEvent ? 'Apagando...' : 'Apagar tudo do evento'}
+            </button>
+          </div>
+        </div>
+
+        {galleryItems.length === 0 ? (
+          <p style={{ color: 'var(--muted)', margin: 0, fontSize: '0.9rem' }}>
+            Nenhuma caricatura registrada neste evento ainda.
+          </p>
+        ) : (
+          <div className="grid" style={{ marginTop: '1rem' }}>
+            {galleryItems.map((item) => (
+              <div
+                key={item.jobId}
+                style={{
+                  padding: '0.85rem',
+                  borderRadius: '12px',
+                  background: 'var(--bg)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.6rem',
+                }}
+              >
+                {item.colorUrl ? (
+                  <img
+                    src={`${getApiBaseUrl()}${item.colorUrl}`}
+                    alt={`Caricatura de ${item.guestName}`}
+                    style={{
+                      width: '100%',
+                      aspectRatio: '4 / 5',
+                      objectFit: 'cover',
+                      borderRadius: '10px',
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '100%',
+                      aspectRatio: '4 / 5',
+                      borderRadius: '10px',
+                      border: '1px dashed var(--border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--muted)',
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    {item.assetsPurgedAt ? 'Arquivos expurgados (LGPD)' : `Status: ${item.status}`}
+                  </div>
+                )}
+
+                <div>
+                  <strong>{item.guestName}</strong>
+                  {item.guestMessage && (
+                    <p style={{ color: 'var(--muted)', fontSize: '0.84rem', margin: '0.2rem 0' }}>
+                      &ldquo;{item.guestMessage}&rdquo;
+                    </p>
+                  )}
+                  <p style={{ color: 'var(--muted)', fontSize: '0.78rem', margin: '0.25rem 0 0' }}>
+                    LGPD {item.consentVersion} •{' '}
+                    {new Date(item.consentAcceptedAt).toLocaleString('pt-BR')}
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <Link
+                    href={item.deliveryUrl}
+                    className="btn btn-secondary"
+                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem' }}
+                  >
+                    Abrir página do convidado
+                  </Link>
+                  {item.colorUrl && (
+                    <a
+                      href={`${getApiBaseUrl()}${item.colorUrl}?download=1`}
+                      download={`festatoon-${item.deliveryToken}.png`}
+                      className="btn btn-primary"
+                      style={{ padding: '0.35rem 0.65rem', fontSize: '0.82rem' }}
+                    >
+                      Baixar PNG
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </main>
   );
 }

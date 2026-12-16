@@ -47,11 +47,12 @@ model Owner {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  events        Event[]
-  jobs          Job[]
-  creditEntries CreditLedger[]
-  wallDevices   WallDevice[]
-  refreshTokens RefreshToken[]
+  events         Event[]
+  jobs           Job[]
+  creditEntries  CreditLedger[]
+  wallDevices    WallDevice[]
+  refreshTokens  RefreshToken[]
+  consentRecords ConsentRecord[]
 }
 
 model RefreshToken {
@@ -84,10 +85,11 @@ model Event {
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
-  owner         Owner          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  jobs          Job[]
-  creditEntries CreditLedger[]
-  wallDevices   WallDevice[]
+  owner          Owner           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  jobs           Job[]
+  creditEntries  CreditLedger[]
+  wallDevices    WallDevice[]
+  consentRecords ConsentRecord[]
 
   @@index([ownerId])
 }
@@ -138,16 +140,40 @@ model Job {
   wallPosition      Int       @default(0)
   selfiePurgeAt     DateTime?
   selfiePurgedAt    DateTime?
+  assetsPurgedAt    DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   owner         Owner          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
   creditEntries CreditLedger[]
+  consentRecord ConsentRecord?
 
   @@index([ownerId, eventId, status])
   @@index([eventId, wallVisible, wallPosition])
   @@index([selfiePurgeAt])
+  @@index([assetsPurgedAt])
+}
+
+model ConsentRecord {
+  id                   String   @id @default(cuid())
+  ownerId              String
+  eventId              String
+  jobId                String   @unique
+  consentVersion       String
+  privacyPolicyVersion String   @default("v1.0")
+  termsVersion         String   @default("v1.0")
+  accepted             Boolean  @default(true)
+  acceptedAt           DateTime @default(now())
+  ipHash               String?
+  userAgent            String?
+
+  owner Owner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  job   Job   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, eventId])
+  @@index([acceptedAt])
 }
 
 model CreditLedger {

@@ -3,6 +3,8 @@ import type {
   AuthTokensResponse,
   CreateEventInput,
   Event,
+  EventGalleryItem,
+  EventPurgeResult,
   GuestJobTracking,
   LoginOwnerInput,
   PresignUploadResponse,
@@ -98,7 +100,7 @@ async function refreshCurrentSession(refreshToken: string): Promise<StoredSessio
   return saveStoredSession(tokens);
 }
 
-async function authorizedFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function authorizedRawFetch(path: string, init?: RequestInit): Promise<Response> {
   const session = loadStoredSession();
   if (!session) {
     throw new ApiClientError(401, 'Sessão não encontrada. Faça login novamente');
@@ -127,11 +129,22 @@ async function authorizedFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw new ApiClientError(response.status, await parseJsonError(response));
   }
 
+  return response;
+}
+
+async function authorizedFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await authorizedRawFetch(path, init);
+
   if (response.status === 204) {
     return undefined as T;
   }
 
   return (await response.json()) as T;
+}
+
+async function authorizedFetchBlob(path: string): Promise<Blob> {
+  const response = await authorizedRawFetch(path);
+  return response.blob();
 }
 
 export async function registerOwner(input: RegisterOwnerInput): Promise<StoredSession> {
@@ -303,6 +316,24 @@ export async function getGuestJobTracking(deliveryToken: string): Promise<GuestJ
   return data.job;
 }
 
+export async function sendGuestResultEmail(
+  deliveryToken: string,
+  email: string,
+): Promise<{ ok: boolean; sentTo: string; messageId: string }> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/v1/guest/jobs/${encodeURIComponent(deliveryToken)}/email`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    },
+  );
+  if (!response.ok) {
+    throw new ApiClientError(response.status, await parseJsonError(response));
+  }
+  return (await response.json()) as { ok: boolean; sentTo: string; messageId: string };
+}
+
 export async function pairWallDevice(code: string): Promise<WallStateResponse> {
   const response = await fetch(`${getApiBaseUrl()}/v1/wall/pair`, {
     method: 'POST',
@@ -370,4 +401,28 @@ export async function updateEventWallItem(
     },
   );
   return data.items;
+}
+
+export async function listEventGallery(
+  eventId: string,
+): Promise<{ items: EventGalleryItem[]; consentsCount: number }> {
+  return authorizedFetch<{ items: EventGalleryItem[]; consentsCount: number }>(
+    `/v1/events/${encodeURIComponent(eventId)}/gallery`,
+  );
+}
+
+export async function downloadEventGalleryZip(eventId: string): Promise<Blob> {
+  return authorizedFetchBlob(`/v1/events/${encodeURIComponent(eventId)}/gallery/export.zip`);
+}
+
+export async function downloadEventMuralPng(eventId: string): Promise<Blob> {
+  return authorizedFetchBlob(`/v1/events/${encodeURIComponent(eventId)}/gallery/mural.png`);
+}
+
+export async function purgeEventData(eventId: string): Promise<EventPurgeResult> {
+  const data = await authorizedFetch<{ result: EventPurgeResult }>(
+    `/v1/events/${encodeURIComponent(eventId)}/purge`,
+    { method: 'POST' },
+  );
+  return data.result;
 }
