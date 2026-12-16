@@ -1,6 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@festatoon/db';
-import type { EventStatus, EventTheme, JobStatus } from '@festatoon/shared';
+import type {
+  CreditLedgerRecord,
+  EventStatus,
+  EventTheme,
+  JobStatus,
+  NewCreditLedgerEntry,
+} from '@festatoon/shared';
+import { calculateCreditBalance } from '@festatoon/shared';
 
 export interface OwnerRecord {
   id: string;
@@ -76,14 +83,37 @@ export interface JobRecord {
   copies: number;
   deliveryToken: string;
   selfieKey: string | null;
+  lineArtKey: string | null;
+  colorKey: string | null;
+  rejectionReason: string | null;
+  errorMessage: string | null;
   consentAccepted: boolean;
   consentVersion: string;
   consentAcceptedAt: Date;
   consentIpHash: string | null;
   consentUserAgent: string | null;
+  lineArtReadyAt: Date | null;
+  colorReadyAt: Date | null;
+  readyAt: Date | null;
   selfiePurgeAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface UpdateJobStateParams {
+  status?: JobStatus;
+  lineArtKey?: string;
+  colorKey?: string;
+  rejectionReason?: string | null;
+  errorMessage?: string | null;
+  lineArtReadyAt?: Date;
+  colorReadyAt?: Date;
+  readyAt?: Date;
+}
+
+export interface StoredCreditEntry extends CreditLedgerRecord {
+  id: string;
+  createdAt: Date;
 }
 
 export interface CreateJobParams {
@@ -126,7 +156,13 @@ export interface OperatorRepository {
   deleteEvent(id: string): Promise<void>;
 
   createJob(params: CreateJobParams): Promise<JobRecord>;
+  findJobById(id: string): Promise<JobRecord | null>;
   findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null>;
+  updateJobState(id: string, params: UpdateJobStateParams): Promise<JobRecord>;
+
+  listOwnerCreditEntries(ownerId: string): Promise<StoredCreditEntry[]>;
+  getOwnerCreditBalance(ownerId: string): Promise<number>;
+  appendCreditEntry(entry: NewCreditLedgerEntry): Promise<StoredCreditEntry>;
 }
 
 /**
@@ -154,6 +190,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
   private readonly refreshTokens = new Map<string, RefreshTokenRecord>();
   private readonly events = new Map<string, EventRecord>();
   private readonly jobs = new Map<string, JobRecord>();
+  private readonly creditEntries: StoredCreditEntry[] = [];
 
   async findOwnerByEmail(email: string): Promise<OwnerRecord | null> {
     const normalized = email.trim().toLowerCase();
@@ -296,17 +333,29 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       copies: params.copies,
       deliveryToken: params.deliveryToken,
       selfieKey: params.selfieKey,
+      lineArtKey: null,
+      colorKey: null,
+      rejectionReason: null,
+      errorMessage: null,
       consentAccepted: params.consentAccepted,
       consentVersion: params.consentVersion,
       consentAcceptedAt: now,
       consentIpHash: params.consentIpHash,
       consentUserAgent: params.consentUserAgent,
+      lineArtReadyAt: null,
+      colorReadyAt: null,
+      readyAt: null,
       selfiePurgeAt: params.selfiePurgeAt,
       createdAt: now,
       updatedAt: now,
     };
     this.jobs.set(record.id, record);
     return { ...record };
+  }
+
+  async findJobById(id: string): Promise<JobRecord | null> {
+    const job = this.jobs.get(id);
+    return job ? { ...job } : null;
   }
 
   async findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null> {
@@ -316,6 +365,53 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       }
     }
     return null;
+  }
+
+  async updateJobState(id: string, params: UpdateJobStateParams): Promise<JobRecord> {
+    const existing = this.jobs.get(id);
+    if (!existing) {
+      throw new Error(`Job não encontrado: ${id}`);
+    }
+
+    const updated: JobRecord = {
+      ...existing,
+      ...(params.status !== undefined ? { status: params.status } : {}),
+      ...(params.lineArtKey !== undefined ? { lineArtKey: params.lineArtKey } : {}),
+      ...(params.colorKey !== undefined ? { colorKey: params.colorKey } : {}),
+      ...(params.rejectionReason !== undefined ? { rejectionReason: params.rejectionReason } : {}),
+      ...(params.errorMessage !== undefined ? { errorMessage: params.errorMessage } : {}),
+      ...(params.lineArtReadyAt !== undefined ? { lineArtReadyAt: params.lineArtReadyAt } : {}),
+      ...(params.colorReadyAt !== undefined ? { colorReadyAt: params.colorReadyAt } : {}),
+      ...(params.readyAt !== undefined ? { readyAt: params.readyAt } : {}),
+      updatedAt: new Date(),
+    };
+    this.jobs.set(id, updated);
+    return { ...updated };
+  }
+
+  async listOwnerCreditEntries(ownerId: string): Promise<StoredCreditEntry[]> {
+    return this.creditEntries
+      .filter((entry) => entry.ownerId === ownerId)
+      .map((entry) => ({ ...entry }));
+  }
+
+  async getOwnerCreditBalance(ownerId: string): Promise<number> {
+    return calculateCreditBalance(await this.listOwnerCreditEntries(ownerId));
+  }
+
+  async appendCreditEntry(entry: NewCreditLedgerEntry): Promise<StoredCreditEntry> {
+    const existing = this.creditEntries.find((item) => item.idempotencyKey === entry.idempotencyKey);
+    if (existing) {
+      return { ...existing };
+    }
+
+    const created: StoredCreditEntry = {
+      ...entry,
+      id: `led_${randomUUID()}`,
+      createdAt: new Date(),
+    };
+    this.creditEntries.push(created);
+    return { ...created };
   }
 }
 
@@ -426,6 +522,34 @@ export class PrismaOperatorRepository implements OperatorRepository {
     await this.prisma.event.delete({ where: { id } });
   }
 
+  private readonly jobSelect = {
+    id: true,
+    ownerId: true,
+    eventId: true,
+    status: true,
+    guestName: true,
+    guestMessage: true,
+    guestEmail: true,
+    copies: true,
+    deliveryToken: true,
+    selfieKey: true,
+    lineArtKey: true,
+    colorKey: true,
+    rejectionReason: true,
+    errorMessage: true,
+    consentAccepted: true,
+    consentVersion: true,
+    consentAcceptedAt: true,
+    consentIpHash: true,
+    consentUserAgent: true,
+    lineArtReadyAt: true,
+    colorReadyAt: true,
+    readyAt: true,
+    selfiePurgeAt: true,
+    createdAt: true,
+    updatedAt: true,
+  } as const;
+
   async createJob(params: CreateJobParams): Promise<JobRecord> {
     return this.prisma.job.create({
       data: {
@@ -444,51 +568,75 @@ export class PrismaOperatorRepository implements OperatorRepository {
         consentUserAgent: params.consentUserAgent,
         selfiePurgeAt: params.selfiePurgeAt,
       },
-      select: {
-        id: true,
-        ownerId: true,
-        eventId: true,
-        status: true,
-        guestName: true,
-        guestMessage: true,
-        guestEmail: true,
-        copies: true,
-        deliveryToken: true,
-        selfieKey: true,
-        consentAccepted: true,
-        consentVersion: true,
-        consentAcceptedAt: true,
-        consentIpHash: true,
-        consentUserAgent: true,
-        selfiePurgeAt: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: this.jobSelect,
+    });
+  }
+
+  async findJobById(id: string): Promise<JobRecord | null> {
+    return this.prisma.job.findUnique({
+      where: { id },
+      select: this.jobSelect,
     });
   }
 
   async findJobByDeliveryToken(deliveryToken: string): Promise<JobRecord | null> {
     return this.prisma.job.findUnique({
       where: { deliveryToken },
-      select: {
-        id: true,
-        ownerId: true,
-        eventId: true,
-        status: true,
-        guestName: true,
-        guestMessage: true,
-        guestEmail: true,
-        copies: true,
-        deliveryToken: true,
-        selfieKey: true,
-        consentAccepted: true,
-        consentVersion: true,
-        consentAcceptedAt: true,
-        consentIpHash: true,
-        consentUserAgent: true,
-        selfiePurgeAt: true,
-        createdAt: true,
-        updatedAt: true,
+      select: this.jobSelect,
+    });
+  }
+
+  async updateJobState(id: string, params: UpdateJobStateParams): Promise<JobRecord> {
+    return this.prisma.job.update({
+      where: { id },
+      data: {
+        ...(params.status !== undefined ? { status: params.status } : {}),
+        ...(params.lineArtKey !== undefined ? { lineArtKey: params.lineArtKey } : {}),
+        ...(params.colorKey !== undefined ? { colorKey: params.colorKey } : {}),
+        ...(params.rejectionReason !== undefined
+          ? { rejectionReason: params.rejectionReason }
+          : {}),
+        ...(params.errorMessage !== undefined ? { errorMessage: params.errorMessage } : {}),
+        ...(params.lineArtReadyAt !== undefined ? { lineArtReadyAt: params.lineArtReadyAt } : {}),
+        ...(params.colorReadyAt !== undefined ? { colorReadyAt: params.colorReadyAt } : {}),
+        ...(params.readyAt !== undefined ? { readyAt: params.readyAt } : {}),
+      },
+      select: this.jobSelect,
+    });
+  }
+
+  async listOwnerCreditEntries(ownerId: string): Promise<StoredCreditEntry[]> {
+    return this.prisma.creditLedger.findMany({
+      where: { ownerId },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async getOwnerCreditBalance(ownerId: string): Promise<number> {
+    const aggregate = await this.prisma.creditLedger.aggregate({
+      where: { ownerId },
+      _sum: { amount: true },
+    });
+    return aggregate._sum.amount ?? 0;
+  }
+
+  async appendCreditEntry(entry: NewCreditLedgerEntry): Promise<StoredCreditEntry> {
+    const existing = await this.prisma.creditLedger.findUnique({
+      where: { idempotencyKey: entry.idempotencyKey },
+    });
+    if (existing) {
+      return existing;
+    }
+
+    return this.prisma.creditLedger.create({
+      data: {
+        ownerId: entry.ownerId,
+        eventId: entry.eventId ?? null,
+        jobId: entry.jobId ?? null,
+        entryType: entry.entryType,
+        amount: entry.amount,
+        reason: entry.reason,
+        idempotencyKey: entry.idempotencyKey,
       },
     });
   }

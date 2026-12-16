@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import type { GuestJobTracking, JobStatus } from '@festatoon/shared';
-import { ApiClientError, getGuestJobTracking } from '../../../lib/api-client';
+import { ApiClientError, getApiBaseUrl, getGuestJobTracking } from '../../../lib/api-client';
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   uploaded: 'Selfie recebida com segurança',
@@ -14,6 +14,13 @@ const STATUS_LABELS: Record<JobStatus, string> = {
   ready: 'Caricatura pronta!',
   printed: 'Caricatura pronta e impressa!',
 };
+
+const ACTIVE_STATUSES: ReadonlySet<JobStatus> = new Set([
+  'uploaded',
+  'moderating',
+  'queued',
+  'generating',
+]);
 
 export default function CaricatureDeliveryPage({
   params,
@@ -45,8 +52,26 @@ export default function CaricatureDeliveryPage({
     void loadTracking();
   }, [loadTracking]);
 
+  useEffect(() => {
+    if (!tracking || !ACTIVE_STATUSES.has(tracking.status)) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void loadTracking();
+    }, 1500);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [tracking, loadTracking]);
+
+  const apiBase = getApiBaseUrl();
+  const colorFullUrl = tracking?.colorUrl ? `${apiBase}${tracking.colorUrl}` : null;
+  const lineArtFullUrl = tracking?.lineArtUrl ? `${apiBase}${tracking.lineArtUrl}` : null;
+
   return (
-    <main className="container" style={{ maxWidth: '520px' }}>
+    <main className="container" style={{ maxWidth: '540px' }}>
       <span className="badge">Acompanhamento do Convidado</span>
       <h1 style={{ marginTop: '0.6rem' }}>Sua Caricatura FestaToon</h1>
 
@@ -69,12 +94,52 @@ export default function CaricatureDeliveryPage({
           <div style={{ margin: '1rem 0' }}>
             <span className="badge">{STATUS_LABELS[tracking.status]}</span>
           </div>
+
+          {tracking.status === 'rejected' && tracking.rejectionReason && (
+            <div className="alert-error">{tracking.rejectionReason}</div>
+          )}
+
+          {tracking.status === 'failed' && tracking.errorMessage && (
+            <div className="alert-error">{tracking.errorMessage}</div>
+          )}
+
+          {(colorFullUrl || lineArtFullUrl) && (
+            <div style={{ margin: '1rem 0', textAlign: 'center' }}>
+              <img
+                src={colorFullUrl ?? lineArtFullUrl ?? ''}
+                alt={`Caricatura de ${tracking.guestName}`}
+                style={{
+                  width: '100%',
+                  maxWidth: '380px',
+                  borderRadius: '14px',
+                  border: '1px solid var(--border)',
+                }}
+              />
+            </div>
+          )}
+
           <p style={{ color: 'var(--muted)', fontSize: '0.9rem', marginBottom: '1rem' }}>
             Cópias solicitadas: {tracking.copies} • Status técnico: <code>{tracking.status}</code>
           </p>
-          <button type="button" className="btn btn-secondary" onClick={() => void loadTracking()}>
-            Atualizar status
-          </button>
+
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void loadTracking()}
+            >
+              Atualizar status
+            </button>
+            {colorFullUrl && (
+              <a
+                href={colorFullUrl}
+                download={`festatoon-${tracking.deliveryToken}.png`}
+                className="btn btn-primary"
+              >
+                Baixar caricatura (PNG)
+              </a>
+            )}
+          </div>
         </section>
       )}
     </main>

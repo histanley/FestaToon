@@ -83,13 +83,15 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 
 ---
 
-## 5. Tempo Real no Telão (Wall)
+## 5. Tempo Real no Telão (Wall) e SSE
 
-1. A página `/wall/[slug]` abre uma conexão **SSE** (`GET /v1/events/:slug/wall/stream`).
-2. A API escuta o canal Redis Pub/Sub do evento (`wall:event:<eventId>`) e envia eventos tipados (`WallEventSchema`):
+1. A página `/wall/[slug]` abre uma conexão **SSE** (`GET /v1/events/:code/stream`).
+2. A API escuta o barramento de eventos por evento (`InMemoryEventStreamBus` em dev/testes ou `RedisEventStreamBus` via Pub/Sub) e envia eventos tipados (`WallEventSchema`):
    - `wall.heartbeat`: mantém a conexão ativa e sinaliza saúde do stream.
    - `job.lineart_ready`: dispara a primeira fase do reveal no telão (traço/line art sendo desenhado ao vivo, com nome e mensagem do convidado).
-   - `job.color_ready`: dispara a segunda fase do reveal (aplicação de cor sobre o traço, transição para galeria e QR de download).
+   - `job.ready`: sinaliza que a versão colorida final está pronta para o reveal no telão e entrega digital.
+   - `job.rejected`: notifica rejeição na moderação (sem exibição pública e sem consumo de crédito).
+   - `job.failed`: notifica falha definitiva após esgotar retries/timeout, indicando a devolução automática de crédito (`creditRefunded`).
 3. O cliente do Wall mantém uma **fila local de reprodução** para evitar sobreposição visual quando vários convidados enviam selfies simultaneamente, garantindo tempo mínimo de tela por caricatura.
 
 ---
@@ -124,6 +126,7 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 | **M2** | Operador e eventos: cadastro/login de `Owner` (`argon2`, JWT curto + refresh, rate limit), CRUD de `Event` (`shortCode`, `printEnabled=false`, `retentionDays`, `theme`), isolamento de autorização entre operadores e telas `/login`, `/dashboard`, `/dashboard/events/[id]` com QR Code |
 | **M3** | Convidado mobile-first (PWA `/g/[code]`): fluxo boas-vindas, consentimento LGPD, câmera frontal com fallback para galeria, URL pré-assinada S3/MinIO, validação de magic bytes, remoção de EXIF/GPS, redimensionamento, rate limit por IP/evento e criação do `Job` em `uploaded` |
 | **M3** | Pipeline completo do Worker (BullMQ): moderação (texto/imagem), provedor de IA plugável (line art → cor) + Redis Pub/Sub |
-| **M4** | Telão ao Vivo (`/wall/[slug]`): SSE com fila de apresentação, animação de reveal em 2 etapas (line art → cor), QR Code de entrada e modo exibição contínua |
+| **M4** | Pipeline de geração: `CaricatureProvider` e `ModerationProvider` em `@festatoon/ai-provider` (mocks com atraso configurável, rejeição e falha), fila BullMQ/in-memory com retries, timeout, devolução automática de crédito, seleção por `AI_PROVIDER`/`MODERATION_PROVIDER` e SSE (`job.ready`, `job.rejected`, `job.failed`) |
+| **M5** | Telão ao Vivo (`/wall/[slug]`): SSE com fila de apresentação, animação de reveal em 2 etapas (line art → cor), QR Code de entrada e modo exibição contínua |
 | **M5** | Entrega e Impressão Automática: composição 300 DPI com moldura/QR, `PrintJob` + Print Bridge/adapter, página de entrega `/c/[token]` e disparo de e-mail |
 | **M6** | Painel Admin (`/admin`), autenticação multi-tenant, moderação manual/overrides, reimpressão, métricas do evento e rotina automática de expurgo LGPD |

@@ -35,6 +35,10 @@ describe('Fluxo público do convidado e upload seguro (/v1/guest)', () => {
       repository,
       storage,
       guestRateLimiter,
+      generationQueue: {
+        enqueue: async () => {},
+        close: async () => {},
+      },
       maxUploadBytes: options?.maxUploadBytes ?? 10 * 1024 * 1024,
       maxImageDimension: 1200,
       authRateLimitMax: 100,

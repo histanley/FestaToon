@@ -185,16 +185,36 @@ describe('Domain entity schemas', () => {
       }).success,
     ).toBe(false);
 
-    const colorEvent = WallEventSchema.parse({
-      type: 'job.color_ready',
+    const readyEvent = WallEventSchema.parse({
+      type: 'job.ready',
       eventId: 'evt_1',
       jobId: 'job_1',
       guestName: 'Ana',
-      colorUrl: 'https://cdn.festatoon.local/color.png',
-      deliveryUrl: 'https://festatoon.local/c/tok_123',
+      lineArtUrl: '/v1/guest/jobs/tok_123/assets/lineart',
+      colorUrl: '/v1/guest/jobs/tok_123/assets/color',
+      deliveryUrl: '/c/tok_123',
       timestamp: '2026-12-16T12:00:05.000Z',
     });
-    expect(colorEvent.type).toBe('job.color_ready');
+    expect(readyEvent.type).toBe('job.ready');
+
+    const rejectedEvent = WallEventSchema.parse({
+      type: 'job.rejected',
+      eventId: 'evt_1',
+      jobId: 'job_2',
+      reason: 'Conteúdo impróprio',
+      timestamp: '2026-12-16T12:00:06.000Z',
+    });
+    expect(rejectedEvent.type).toBe('job.rejected');
+
+    const failedEvent = WallEventSchema.parse({
+      type: 'job.failed',
+      eventId: 'evt_1',
+      jobId: 'job_3',
+      errorMessage: 'Timeout do provedor',
+      creditRefunded: true,
+      timestamp: '2026-12-16T12:00:07.000Z',
+    });
+    expect(failedEvent.type).toBe('job.failed');
 
     const guestJob = CreateGuestJobSchema.parse({
       stagingKey: 'staging/evt_1/foto.jpg',

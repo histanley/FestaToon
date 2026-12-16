@@ -1,3 +1,7 @@
+import {
+  createCaricatureProviderFromEnv,
+  createModerationProviderFromEnv,
+} from '@festatoon/ai-provider';
 import { prisma } from '@festatoon/db';
 import {
   MemoryStorageProvider,
@@ -9,6 +13,16 @@ import {
   PrismaOperatorRepository,
 } from './repositories/operator.repository.js';
 import { buildServer } from './server.js';
+import {
+  InMemoryEventStreamBus,
+  RedisEventStreamBus,
+  type EventStreamBus,
+} from './services/event-stream-bus.js';
+import {
+  BullMqGenerationQueue,
+  InMemoryGenerationQueue,
+  type GenerationQueueAdapter,
+} from './services/generation-worker.js';
 
 const port = Number(process.env.API_PORT ?? 4000);
 const host = process.env.API_HOST ?? '0.0.0.0';
@@ -32,14 +46,53 @@ const storage: StorageProvider =
       })
     : new MemoryStorageProvider();
 
+const moderationProvider = createModerationProviderFromEnv();
+const caricatureProvider = createCaricatureProviderFromEnv();
+
+const useBullMq = process.env.QUEUE_MODE === 'bullmq' && Boolean(process.env.REDIS_URL);
+const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+
+const eventBus: EventStreamBus = useBullMq
+  ? new RedisEventStreamBus(redisUrl)
+  : new InMemoryEventStreamBus();
+
 const maxUploadMb = Number(process.env.MAX_UPLOAD_MB) || 10;
 const maxImageDimension = Number(process.env.MAX_IMAGE_DIMENSION) || 1600;
+const generationTimeoutMs = Number(process.env.JOB_GENERATION_TIMEOUT_MS) || 30_000;
+const jobMaxRetries = Number(process.env.JOB_MAX_RETRIES) || 2;
+
+const generationQueue: GenerationQueueAdapter = useBullMq
+  ? new BullMqGenerationQueue({
+      redisUrl,
+      repository,
+      storage,
+      moderationProvider,
+      caricatureProvider,
+      eventBus,
+      generationTimeoutMs,
+      maxRetries: jobMaxRetries,
+    })
+  : new InMemoryGenerationQueue({
+      repository,
+      storage,
+      moderationProvider,
+      caricatureProvider,
+      eventBus,
+      generationTimeoutMs,
+      maxRetries: jobMaxRetries,
+    });
 
 const app = buildServer({
   repository,
   storage,
+  moderationProvider,
+  caricatureProvider,
+  eventBus,
+  generationQueue,
   maxUploadBytes: maxUploadMb * 1024 * 1024,
   maxImageDimension,
+  generationTimeoutMs,
+  jobMaxRetries,
 });
 
 async function start(): Promise<void> {

@@ -1,5 +1,11 @@
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
+import {
+  createCaricatureProviderFromEnv,
+  createModerationProviderFromEnv,
+  type CaricatureProvider,
+  type ModerationProvider,
+} from '@festatoon/ai-provider';
 import { JOB_STATUSES } from '@festatoon/shared';
 import {
   MemoryStorageProvider,
@@ -13,21 +19,37 @@ import {
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerGuestRoutes } from './routes/guest.js';
+import { registerStreamRoutes } from './routes/stream.js';
 import { AuthService, type AuthServiceConfig } from './services/auth.service.js';
+import {
+  InMemoryEventStreamBus,
+  type EventStreamBus,
+} from './services/event-stream-bus.js';
+import {
+  InMemoryGenerationQueue,
+  type GenerationQueueAdapter,
+} from './services/generation-worker.js';
 
 export interface BuildServerOptions {
   repository?: OperatorRepository;
   storage?: StorageProvider;
   guestRateLimiter?: GuestRateLimiter;
+  moderationProvider?: ModerationProvider;
+  caricatureProvider?: CaricatureProvider;
+  eventBus?: EventStreamBus;
+  generationQueue?: GenerationQueueAdapter;
   maxUploadBytes?: number;
   maxImageDimension?: number;
+  generationTimeoutMs?: number;
+  jobMaxRetries?: number;
+  streamHeartbeatIntervalMs?: number;
   authConfig?: Partial<AuthServiceConfig>;
   authRateLimitMax?: number;
   authRateLimitTimeWindow?: string | number;
 }
 
 /**
- * Constrói e configura a instância do servidor Fastify com CORS, autenticação, eventos e fluxo do convidado.
+ * Constrói e configura o servidor Fastify com auth, eventos, upload seguro, worker e SSE.
  */
 export function buildServer(options?: BuildServerOptions): FastifyInstance {
   const app = Fastify({
@@ -37,6 +59,32 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
   const repository = options?.repository ?? new InMemoryOperatorRepository();
   const storage = options?.storage ?? new MemoryStorageProvider();
   const guestRateLimiter = options?.guestRateLimiter ?? new GuestRateLimiter();
+  const moderationProvider =
+    options?.moderationProvider ?? createModerationProviderFromEnv();
+  const caricatureProvider =
+    options?.caricatureProvider ?? createCaricatureProviderFromEnv();
+  const eventBus = options?.eventBus ?? new InMemoryEventStreamBus();
+
+  const envTimeoutMs = Number(process.env.JOB_GENERATION_TIMEOUT_MS);
+  const generationTimeoutMs =
+    options?.generationTimeoutMs ??
+    (Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? envTimeoutMs : 30_000);
+  const envRetries = Number(process.env.JOB_MAX_RETRIES);
+  const maxRetries =
+    options?.jobMaxRetries ?? (Number.isFinite(envRetries) && envRetries >= 0 ? envRetries : 2);
+
+  const generationQueue =
+    options?.generationQueue ??
+    new InMemoryGenerationQueue({
+      repository,
+      storage,
+      moderationProvider,
+      caricatureProvider,
+      eventBus,
+      generationTimeoutMs,
+      maxRetries,
+    });
+
   const authService = new AuthService(repository, options?.authConfig);
 
   app.register(cors, {
@@ -82,16 +130,33 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
 
   app.register(
     async (instance) => {
+      await registerStreamRoutes(instance, {
+        repository,
+        eventBus,
+        heartbeatIntervalMs: options?.streamHeartbeatIntervalMs,
+      });
+    },
+    { prefix: '/v1/events' },
+  );
+
+  app.register(
+    async (instance) => {
       await registerGuestRoutes(instance, {
         repository,
         storage,
         rateLimiter: guestRateLimiter,
+        generationQueue,
         maxUploadBytes: options?.maxUploadBytes,
         maxImageDimension: options?.maxImageDimension,
       });
     },
     { prefix: '/v1/guest' },
   );
+
+  app.addHook('onClose', async () => {
+    await generationQueue.close();
+    await eventBus.close();
+  });
 
   return app;
 }

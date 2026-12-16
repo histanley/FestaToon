@@ -23,10 +23,12 @@ export interface AuthServiceConfig {
   refreshSecret: string;
   accessTtlSeconds: number;
   refreshTtlSeconds: number;
+  initialOwnerCredits: number;
 }
 
 const DEFAULT_ACCESS_TTL_SECONDS = 15 * 60;
 const DEFAULT_REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
+const DEFAULT_INITIAL_OWNER_CREDITS = 50;
 
 /**
  * Serviço de autenticação de operadores com Argon2id e JWT curto + refresh token rotacionável.
@@ -36,6 +38,7 @@ export class AuthService {
   private readonly refreshKey: Uint8Array;
   private readonly accessTtlSeconds: number;
   private readonly refreshTtlSeconds: number;
+  private readonly initialOwnerCredits: number;
 
   constructor(
     private readonly repository: OperatorRepository,
@@ -58,6 +61,12 @@ export class AuthService {
     this.refreshTtlSeconds =
       config?.refreshTtlSeconds ??
       (Number(process.env.JWT_REFRESH_TTL_SECONDS) || DEFAULT_REFRESH_TTL_SECONDS);
+    const envInitialCredits = Number(process.env.INITIAL_OWNER_CREDITS);
+    this.initialOwnerCredits =
+      config?.initialOwnerCredits ??
+      (Number.isFinite(envInitialCredits) && envInitialCredits >= 0
+        ? envInitialCredits
+        : DEFAULT_INITIAL_OWNER_CREDITS);
   }
 
   async register(input: {
@@ -81,6 +90,18 @@ export class AuthService {
       email: normalizedEmail,
       passwordHash,
     });
+
+    if (this.initialOwnerCredits > 0) {
+      await this.repository.appendCreditEntry({
+        ownerId: owner.id,
+        eventId: null,
+        jobId: null,
+        entryType: 'grant',
+        amount: this.initialOwnerCredits,
+        reason: 'Créditos iniciais de boas-vindas',
+        idempotencyKey: `owner:${owner.id}:welcome-grant`,
+      });
+    }
 
     return this.issueTokenPair(owner);
   }

@@ -16,11 +16,13 @@ import {
   sanitizeSelfieImage,
 } from '../lib/image-sanitizer.js';
 import type { OperatorRepository } from '../repositories/operator.repository.js';
+import type { GenerationQueueAdapter } from '../services/generation-worker.js';
 
 export interface GuestRoutesOptions {
   repository: OperatorRepository;
   storage: StorageProvider;
   rateLimiter: GuestRateLimiter;
+  generationQueue?: GenerationQueueAdapter;
   maxUploadBytes?: number;
   maxImageDimension?: number;
 }
@@ -279,6 +281,8 @@ export async function registerGuestRoutes(
       selfiePurgeAt,
     });
 
+    await options.generationQueue?.enqueue(job.id);
+
     return reply.status(201).send({
       jobId: job.id,
       status: job.status,
@@ -307,8 +311,39 @@ export async function registerGuestRoutes(
         copies: job.copies,
         deliveryToken: job.deliveryToken,
         trackingUrl: `/c/${job.deliveryToken}`,
+        lineArtUrl: job.lineArtKey ? `/v1/guest/jobs/${job.deliveryToken}/assets/lineart` : null,
+        colorUrl: job.colorKey ? `/v1/guest/jobs/${job.deliveryToken}/assets/color` : null,
+        rejectionReason: job.rejectionReason,
+        errorMessage: job.errorMessage,
         createdAt: job.createdAt,
       },
     });
   });
+
+  app.get<{ Params: { deliveryToken: string; kind: string } }>(
+    '/jobs/:deliveryToken/assets/:kind',
+    async (request, reply) => {
+      const { deliveryToken, kind } = request.params;
+      if (kind !== 'lineart' && kind !== 'color') {
+        return reply.status(400).send({ message: 'Tipo de arte inválido' });
+      }
+
+      const job = await options.repository.findJobByDeliveryToken(deliveryToken);
+      if (!job) {
+        return reply.status(404).send({ message: 'Caricatura não encontrada' });
+      }
+
+      const assetKey = kind === 'lineart' ? job.lineArtKey : job.colorKey;
+      if (!assetKey) {
+        return reply.status(404).send({ message: 'Arte ainda não disponível' });
+      }
+
+      const buffer = await options.storage.getObject(assetKey);
+      if (!buffer) {
+        return reply.status(404).send({ message: 'Arquivo de arte não encontrado no storage' });
+      }
+
+      return reply.header('Cache-Control', 'private, max-age=300').type('image/png').send(buffer);
+    },
+  );
 }

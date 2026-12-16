@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { JobStatus } from '@festatoon/shared';
 import {
-  type AiCaricatureProvider,
+  type CaricatureProvider,
   executeCaricaturePipeline,
-  MockAiCaricatureProvider,
+  MockCaricatureProvider,
   MockModerationProvider,
   type ModerationProvider,
 } from './pipeline.js';
 
 describe('executeCaricaturePipeline', () => {
-  it('follows uploaded -> moderating -> queued -> generating -> ready and emits line art before color', async () => {
+  it('percorre uploaded -> moderating -> queued -> generating -> ready emitindo line art antes da cor', async () => {
     const statuses: JobStatus[] = [];
-    const lineArtEvents: string[] = [];
+    const lineArtBuffers: Buffer[] = [];
 
     const result = await executeCaricaturePipeline(
       {
@@ -19,39 +19,38 @@ describe('executeCaricaturePipeline', () => {
         eventId: 'evt_1',
         guestName: 'Rafael',
         guestMessage: 'Noite incrível!',
-        selfieKey: 'selfies/evt_1/job_123.jpg',
+        selfieBuffer: Buffer.from([0xff, 0xd8, 0xff]),
         stylePreset: 'classic-toon',
       },
       {
-        moderationProvider: new MockModerationProvider(),
-        aiProvider: new MockAiCaricatureProvider(),
+        moderationProvider: new MockModerationProvider({ delayMs: 0 }),
+        caricatureProvider: new MockCaricatureProvider({ delayMs: 0 }),
         onStatusChange: (status) => {
           statuses.push(status);
         },
-        onLineArtReady: (key) => {
-          lineArtEvents.push(key);
+        onLineArtReady: (buf) => {
+          lineArtBuffers.push(buf);
         },
       },
     );
 
     expect(statuses).toEqual(['moderating', 'queued', 'generating', 'ready']);
-    expect(lineArtEvents).toEqual(['mock/job_123/lineart.png']);
-    expect(result).toEqual({
-      status: 'ready',
-      lineArtKey: 'mock/job_123/lineart.png',
-      colorKey: 'mock/job_123/color.png',
-    });
+    expect(lineArtBuffers).toHaveLength(1);
+    expect(result.status).toBe('ready');
+    expect(result.lineArtBuffer?.length).toBeGreaterThan(100);
+    expect(result.colorBuffer?.length).toBeGreaterThan(100);
   });
 
-  it('transitions to rejected before queueing or invoking AI when moderation fails', async () => {
+  it('rejeita na moderação antes de enfileirar ou chamar a IA', async () => {
     const statuses: JobStatus[] = [];
     const rejectingModeration: ModerationProvider = {
       moderate: vi.fn().mockResolvedValue({
         approved: false,
         reason: 'Texto impróprio',
+        flaggedBy: 'text',
       }),
     };
-    const aiSpy: AiCaricatureProvider = {
+    const aiSpy: CaricatureProvider = {
       generateLineArt: vi.fn(),
       generateColor: vi.fn(),
     };
@@ -61,12 +60,12 @@ describe('executeCaricaturePipeline', () => {
         jobId: 'job_blocked',
         eventId: 'evt_1',
         guestName: 'Convidado',
-        selfieKey: 'selfies/evt_1/job_blocked.jpg',
+        selfieBuffer: Buffer.from([0xff, 0xd8, 0xff]),
         stylePreset: 'classic-toon',
       },
       {
         moderationProvider: rejectingModeration,
-        aiProvider: aiSpy,
+        caricatureProvider: aiSpy,
         onStatusChange: (status) => {
           statuses.push(status);
         },
@@ -82,9 +81,9 @@ describe('executeCaricaturePipeline', () => {
     expect(aiSpy.generateColor).not.toHaveBeenCalled();
   });
 
-  it('transitions generating -> failed when AI generation throws an error', async () => {
+  it('transita generating -> failed quando a geração de IA lança erro', async () => {
     const statuses: JobStatus[] = [];
-    const failingAi: AiCaricatureProvider = {
+    const failingAi: CaricatureProvider = {
       generateLineArt: vi.fn().mockRejectedValue(new Error('Provedor IA indisponível')),
       generateColor: vi.fn(),
     };
@@ -94,12 +93,12 @@ describe('executeCaricaturePipeline', () => {
         jobId: 'job_fail',
         eventId: 'evt_1',
         guestName: 'Lucas',
-        selfieKey: 'selfies/evt_1/job_fail.jpg',
+        selfieBuffer: Buffer.from([0xff, 0xd8, 0xff]),
         stylePreset: 'classic-toon',
       },
       {
-        moderationProvider: new MockModerationProvider(),
-        aiProvider: failingAi,
+        moderationProvider: new MockModerationProvider({ delayMs: 0 }),
+        caricatureProvider: failingAi,
         onStatusChange: (status) => {
           statuses.push(status);
         },

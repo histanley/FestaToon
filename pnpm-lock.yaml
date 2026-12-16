@@ -50,6 +50,9 @@ importers:
       '@fastify/rate-limit':
         specifier: ^10.2.2
         version: 10.3.0
+      '@festatoon/ai-provider':
+        specifier: workspace:*
+        version: link:../../packages/ai-provider
       '@festatoon/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -59,9 +62,15 @@ importers:
       argon2:
         specifier: ^0.43.0
         version: 0.43.1
+      bullmq:
+        specifier: ^5.45.2
+        version: 5.81.6
       fastify:
         specifier: ^5.2.2
         version: 5.12.10
+      ioredis:
+        specifier: ^5.6.0
+        version: 5.11.1
       jose:
         specifier: ^6.0.10
         version: 6.3.1
@@ -115,7 +124,11 @@ importers:
         specifier: ^5.6.0
         version: 5.11.1
 
-  packages/ai-provider: {}
+  packages/ai-provider:
+    dependencies:
+      sharp:
+        specifier: ^0.34.1
+        version: 0.34.5
 
   packages/db:
     dependencies:
