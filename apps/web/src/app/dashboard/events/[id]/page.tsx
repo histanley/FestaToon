@@ -10,13 +10,21 @@ import {
   type Event,
   type EventStatus,
   type EventTheme,
+  type WallDevice,
+  type WallMuralItem,
 } from '@festatoon/shared';
 import {
   ApiClientError,
+  createWallDevice,
   deleteEvent,
+  deleteWallDevice,
+  getApiBaseUrl,
   getEvent,
+  listEventWallItems,
+  listWallDevices,
   loadStoredSession,
   updateEvent,
+  updateEventWallItem,
 } from '../../../../lib/api-client';
 
 const THEME_LABELS: Record<EventTheme, string> = {
@@ -51,6 +59,12 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
   const [printEnabled, setPrintEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const [wallDevices, setWallDevices] = useState<WallDevice[]>([]);
+  const [newDeviceName, setNewDeviceName] = useState('');
+  const [creatingDevice, setCreatingDevice] = useState(false);
+  const [muralItems, setMuralItems] = useState<WallMuralItem[]>([]);
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
+
   useEffect(() => {
     const session = loadStoredSession();
     if (!session) {
@@ -61,7 +75,11 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
     let cancelled = false;
     async function load() {
       try {
-        const fetched = await getEvent(id);
+        const [fetched, devices, items] = await Promise.all([
+          getEvent(id),
+          listWallDevices(id),
+          listEventWallItems(id),
+        ]);
         if (!cancelled) {
           setEventData(fetched);
           setName(fetched.name);
@@ -70,6 +88,8 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
           setRetentionDays(fetched.retentionDays);
           setPrintEnabled(fetched.printEnabled);
           setGuestUrl(`${window.location.origin}/g/${fetched.shortCode}`);
+          setWallDevices(devices);
+          setMuralItems(items);
         }
       } catch (err) {
         if (!cancelled) {
@@ -160,6 +180,68 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
       router.push('/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível excluir o evento');
+    }
+  }
+
+  async function handleCreateWallDevice(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    setCreatingDevice(true);
+    try {
+      const created = await createWallDevice(id, newDeviceName);
+      setWallDevices((prev) => [created, ...prev]);
+      setNewDeviceName('');
+      setFeedback(`Telão "${created.name}" criado com código ${created.deviceCode}!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao criar dispositivo de telão');
+    } finally {
+      setCreatingDevice(false);
+    }
+  }
+
+  async function handleDeleteWallDevice(deviceId: string) {
+    try {
+      await deleteWallDevice(id, deviceId);
+      setWallDevices((prev) => prev.filter((item) => item.id !== deviceId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao remover dispositivo de telão');
+    }
+  }
+
+  async function handleRefreshMural() {
+    try {
+      const items = await listEventWallItems(id);
+      setMuralItems(items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar itens do mural');
+    }
+  }
+
+  async function handleMuralMove(jobId: string, direction: 'up' | 'down' | 'top') {
+    setBusyJobId(jobId);
+    setError(null);
+    try {
+      const items = await updateEventWallItem(id, jobId, { action: 'move', direction });
+      setMuralItems(items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao mover caricatura no mural');
+    } finally {
+      setBusyJobId(null);
+    }
+  }
+
+  async function handleMuralRemove(jobId: string) {
+    setBusyJobId(jobId);
+    setError(null);
+    try {
+      const items = await updateEventWallItem(id, jobId, { action: 'remove' });
+      setMuralItems(items);
+      setFeedback('Caricatura removida do telão (a entrega digital do convidado continua ativa).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao remover caricatura do mural');
+    } finally {
+      setBusyJobId(null);
     }
   }
 
@@ -337,6 +419,211 @@ export default function EventDetailPage({ params }: { params: Promise<{ id: stri
               </button>
             </div>
           </form>
+        </section>
+      </div>
+
+      <div className="grid" style={{ alignItems: 'start', marginTop: '1.25rem' }}>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>Telões pareados (código de 8 caracteres)</h2>
+          <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
+            Gere um código exclusivo para cada TV ou telão e abra <code>/wall/CODIGO</code> na tela
+            em modo tela cheia.
+          </p>
+
+          <form
+            onSubmit={handleCreateWallDevice}
+            style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}
+          >
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: '180px' }}
+              type="text"
+              required
+              minLength={2}
+              placeholder="Ex.: TV Vertical Entrada"
+              value={newDeviceName}
+              onChange={(e) => setNewDeviceName(e.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" disabled={creatingDevice}>
+              {creatingDevice ? 'Gerando...' : 'Gerar telão'}
+            </button>
+          </form>
+
+          {wallDevices.length === 0 ? (
+            <p style={{ color: 'var(--muted)', margin: 0, fontSize: '0.9rem' }}>
+              Nenhum telão cadastrado ainda. Você também pode abrir o preview direto com o código do
+              evento ({eventData.shortCode}).
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {wallDevices.map((device) => (
+                <div
+                  key={device.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap',
+                    padding: '0.75rem',
+                    borderRadius: '10px',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div>
+                    <strong>{device.name}</strong>
+                    <div style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
+                      Código: <code>{device.deviceCode}</code> • Status:{' '}
+                      {device.status === 'online' ? 'Online' : 'Offline'}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '0.4rem 0.65rem', fontSize: '0.82rem' }}
+                      onClick={() => handleCopy(device.deviceCode, 'Código do telão')}
+                    >
+                      Copiar
+                    </button>
+                    <Link
+                      href={`/wall/${device.deviceCode}`}
+                      className="btn btn-primary"
+                      style={{ padding: '0.4rem 0.65rem', fontSize: '0.82rem' }}
+                    >
+                      Abrir TV
+                    </Link>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      style={{ padding: '0.4rem 0.65rem', fontSize: '0.82rem' }}
+                      onClick={() => void handleDeleteWallDevice(device.id)}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="header-bar" style={{ marginBottom: '0.75rem' }}>
+            <h2 style={{ margin: 0 }}>Mural ao vivo ({muralItems.length})</h2>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
+              onClick={() => void handleRefreshMural()}
+            >
+              Atualizar mural
+            </button>
+          </div>
+          <p style={{ color: 'var(--muted)', fontSize: '0.9rem', marginTop: 0 }}>
+            Controles em um toque para reordenar ou remover caricaturas do telão instantaneamente.
+          </p>
+
+          {muralItems.length === 0 ? (
+            <p style={{ color: 'var(--muted)', margin: 0, fontSize: '0.9rem' }}>
+              Nenhuma caricatura visível no mural ainda.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {muralItems.map((item, idx) => (
+                <div
+                  key={item.jobId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    padding: '0.65rem',
+                    borderRadius: '10px',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+                    <img
+                      src={`${getApiBaseUrl()}${item.colorUrl}`}
+                      alt={item.guestName}
+                      style={{
+                        width: '48px',
+                        height: '60px',
+                        objectFit: 'cover',
+                        borderRadius: '8px',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: 'block' }}>
+                        #{idx + 1} {item.guestName}
+                      </strong>
+                      {item.guestMessage && (
+                        <span
+                          style={{
+                            color: 'var(--muted)',
+                            fontSize: '0.82rem',
+                            display: 'block',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {item.guestMessage}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.8rem' }}
+                      disabled={busyJobId === item.jobId || idx === 0}
+                      onClick={() => void handleMuralMove(item.jobId, 'top')}
+                      title="Mover para o topo"
+                    >
+                      Topo
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.8rem' }}
+                      disabled={busyJobId === item.jobId || idx === 0}
+                      onClick={() => void handleMuralMove(item.jobId, 'up')}
+                      title="Subir uma posição"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.8rem' }}
+                      disabled={busyJobId === item.jobId || idx === muralItems.length - 1}
+                      onClick={() => void handleMuralMove(item.jobId, 'down')}
+                      title="Descer uma posição"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.8rem' }}
+                      disabled={busyJobId === item.jobId}
+                      onClick={() => void handleMuralRemove(item.jobId)}
+                      title="Remover do telão"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </main>

@@ -30,7 +30,7 @@ flowchart LR
 
 | Workspace | Caminho | Stack Principal | Papel |
 | --- | --- | --- | --- |
-| `@festatoon/web` | `apps/web` | Next.js 15 (App Router), React 19, TypeScript | Interfaces web: Convidado PWA (`/g/[code]`), Telão (`/wall/[slug]`), Entrega (`/c/[token]`), Operador (`/login`, `/dashboard`) |
+| `@festatoon/web` | `apps/web` | Next.js 15 (App Router), React 19, TypeScript | Interfaces web: Convidado PWA (`/g/[code]`), Telão (`/wall/[code]`), Entrega (`/c/[token]`), Operador (`/login`, `/dashboard`) |
 | `@festatoon/api` | `apps/api` | Fastify 5, Zod, SSE | API REST, ingestão segura de selfies, leitura de status, stream SSE do Wall e painel admin |
 | `@festatoon/worker` | `apps/worker` | BullMQ, Redis, Sharp/Canvas (marcos futuros) | Pipeline assíncrono de moderação, geração IA em 2 fases, composição para impressão e envio de e-mail |
 | `@festatoon/shared` | `packages/shared` | TypeScript, Zod | Máquina de estados `CaricatureJobStatus`, schemas de entrada e contratos de eventos do Wall |
@@ -85,14 +85,14 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 
 ## 5. Tempo Real no Telão (Wall) e SSE
 
-1. A página `/wall/[slug]` abre uma conexão **SSE** (`GET /v1/events/:code/stream`).
+1. A página `/wall/[code]` realiza pareamento por código de 8 caracteres (`POST /v1/wall/pair` usando `WallDevice.deviceCode` ou `Event.shortCode`), carrega o estado inicial (`GET /v1/wall/:code/state`) e abre uma conexão **SSE** (`GET /v1/events/:code/stream`) com reconexão automática exponencial e ressincronização.
 2. A API escuta o barramento de eventos por evento (`InMemoryEventStreamBus` em dev/testes ou `RedisEventStreamBus` via Pub/Sub) e envia eventos tipados (`WallEventSchema`):
-   - `wall.heartbeat`: mantém a conexão ativa e sinaliza saúde do stream.
-   - `job.lineart_ready`: dispara a primeira fase do reveal no telão (traço/line art sendo desenhado ao vivo, com nome e mensagem do convidado).
-   - `job.ready`: sinaliza que a versão colorida final está pronta para o reveal no telão e entrega digital.
-   - `job.rejected`: notifica rejeição na moderação (sem exibição pública e sem consumo de crédito).
-   - `job.failed`: notifica falha definitiva após esgotar retries/timeout, indicando a devolução automática de crédito (`creditRefunded`).
-3. O cliente do Wall mantém uma **fila local de reprodução** para evitar sobreposição visual quando vários convidados enviam selfies simultaneamente, garantindo tempo mínimo de tela por caricatura.
+   - `wall.heartbeat`: mantém a conexão ativa e atualiza o status `online` do dispositivo.
+   - `job.lineart_ready`: sinaliza a geração do traço (line art).
+   - `job.ready`: envia a caricatura completa para a fila FIFO do telão (revelação progressiva em `<canvas>` da line art seguida de fade colorido).
+   - `job.rejected` / `job.failed`: notifica rejeição na moderação ou falha definitiva com devolução de crédito (`creditRefunded`).
+   - `wall.item_removed` / `wall.order_updated`: sincronizam instantaneamente remoções e reordenações feitas pelo operador no dashboard.
+3. O cliente do Wall mantém uma **fila FIFO local** exibindo **um convidado por vez** sem sobreposição, alternando para o QR Code de entrada quando ocioso e exibindo o mural já desenhado ao fundo em TVs horizontais ou verticais.
 
 ---
 
@@ -127,6 +127,6 @@ Todos os modelos operacionais carregam `ownerId` e/ou `eventId` indexados para i
 | **M3** | Convidado mobile-first (PWA `/g/[code]`): fluxo boas-vindas, consentimento LGPD, câmera frontal com fallback para galeria, URL pré-assinada S3/MinIO, validação de magic bytes, remoção de EXIF/GPS, redimensionamento, rate limit por IP/evento e criação do `Job` em `uploaded` |
 | **M3** | Pipeline completo do Worker (BullMQ): moderação (texto/imagem), provedor de IA plugável (line art → cor) + Redis Pub/Sub |
 | **M4** | Pipeline de geração: `CaricatureProvider` e `ModerationProvider` em `@festatoon/ai-provider` (mocks com atraso configurável, rejeição e falha), fila BullMQ/in-memory com retries, timeout, devolução automática de crédito, seleção por `AI_PROVIDER`/`MODERATION_PROVIDER` e SSE (`job.ready`, `job.rejected`, `job.failed`) |
-| **M5** | Telão ao Vivo (`/wall/[slug]`): SSE com fila de apresentação, animação de reveal em 2 etapas (line art → cor), QR Code de entrada e modo exibição contínua |
+| **M5** | Telão ao Vivo (`/wall/[code]`) em tela cheia (TV vertical e horizontal): pareamento por código de 8 chars (`WallDevice`), reconexão automática SSE, QR ocioso, revelação em `<canvas>` (line art → fade colorido) em fila FIFO sem sobreposição, mural ao fundo e controles de 1 toque no dashboard (mover/remover) |
 | **M5** | Entrega e Impressão Automática: composição 300 DPI com moldura/QR, `PrintJob` + Print Bridge/adapter, página de entrega `/c/[token]` e disparo de e-mail |
 | **M6** | Painel Admin (`/admin`), autenticação multi-tenant, moderação manual/overrides, reimpressão, métricas do evento e rotina automática de expurgo LGPD |

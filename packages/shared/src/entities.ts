@@ -168,6 +168,8 @@ export const JobSchema = z.object({
   colorReadyAt: z.coerce.date().nullable().optional(),
   readyAt: z.coerce.date().nullable().optional(),
   printedAt: z.coerce.date().nullable().optional(),
+  wallVisible: z.boolean().default(true),
+  wallPosition: z.number().int().default(0),
   selfiePurgeAt: z.coerce.date().nullable().optional(),
   selfiePurgedAt: z.coerce.date().nullable().optional(),
   createdAt: z.coerce.date(),
@@ -224,6 +226,67 @@ export const WallDeviceSchema = z.object({
   updatedAt: z.coerce.date(),
 });
 export type WallDevice = z.infer<typeof WallDeviceSchema>;
+
+export const CreateWallDeviceSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Informe um nome para identificar o telão')
+    .max(80, 'O nome do telão deve ter no máximo 80 caracteres'),
+});
+export type CreateWallDeviceInput = z.infer<typeof CreateWallDeviceSchema>;
+
+export const PairWallDeviceSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(6, 'Informe o código de pareamento de 8 caracteres')
+    .max(16, 'Código de pareamento inválido')
+    .transform((value) => value.toUpperCase()),
+});
+export type PairWallDeviceInput = z.infer<typeof PairWallDeviceSchema>;
+
+export const WallMuralItemSchema = z.object({
+  jobId: z.string().min(1),
+  guestName: z.string().min(1),
+  guestMessage: z.string().nullable().optional(),
+  lineArtUrl: z.string().min(1),
+  colorUrl: z.string().min(1),
+  deliveryUrl: z.string().min(1),
+  wallPosition: z.number().int(),
+  readyAt: z.coerce.date().nullable().optional(),
+});
+export type WallMuralItem = z.infer<typeof WallMuralItemSchema>;
+
+export const WallStateResponseSchema = z.object({
+  device: WallDeviceSchema.nullable(),
+  event: z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    shortCode: z.string().min(6),
+    theme: EventThemeSchema,
+    status: EventStatusSchema,
+  }),
+  items: z.array(WallMuralItemSchema),
+  streamPath: z.string().min(1),
+});
+export type WallStateResponse = z.infer<typeof WallStateResponseSchema>;
+
+export const UpdateWallItemActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('remove'),
+  }),
+  z.object({
+    action: z.literal('restore'),
+  }),
+  z.object({
+    action: z.literal('move'),
+    direction: z.enum(['up', 'down', 'top'], {
+      errorMap: () => ({ message: 'Direção de movimentação inválida' }),
+    }),
+  }),
+]);
+export type UpdateWallItemAction = z.infer<typeof UpdateWallItemActionSchema>;
 
 export const GuestSubmissionSchema = z.object({
   guestName: z.string().trim().min(2, 'Informe seu nome').max(60, 'Nome muito longo'),
@@ -352,6 +415,18 @@ export const WallEventSchema = z.discriminatedUnion('type', [
     jobId: z.string().min(1),
     errorMessage: z.string().min(1),
     creditRefunded: z.boolean(),
+    timestamp: z.string().datetime(),
+  }),
+  z.object({
+    type: z.literal('wall.item_removed'),
+    eventId: z.string().min(1),
+    jobId: z.string().min(1),
+    timestamp: z.string().datetime(),
+  }),
+  z.object({
+    type: z.literal('wall.order_updated'),
+    eventId: z.string().min(1),
+    orderedJobIds: z.array(z.string().min(1)),
     timestamp: z.string().datetime(),
   }),
 ]);

@@ -134,6 +134,8 @@ model Job {
   colorReadyAt      DateTime?
   readyAt           DateTime?
   printedAt         DateTime?
+  wallVisible       Boolean   @default(true)
+  wallPosition      Int       @default(0)
   selfiePurgeAt     DateTime?
   selfiePurgedAt    DateTime?
   createdAt         DateTime  @default(now())
@@ -144,6 +146,7 @@ model Job {
   creditEntries CreditLedger[]
 
   @@index([ownerId, eventId, status])
+  @@index([eventId, wallVisible, wallPosition])
   @@index([selfiePurgeAt])
 }
 

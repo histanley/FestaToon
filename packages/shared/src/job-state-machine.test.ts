@@ -7,8 +7,10 @@ import {
   GuestSubmissionSchema,
   JobSchema,
   OwnerSchema,
+  PairWallDeviceSchema,
   PresignUploadRequestSchema,
   RegisterOwnerSchema,
+  UpdateWallItemActionSchema,
   WallDeviceSchema,
   WallEventSchema,
 } from './entities.js';
@@ -215,6 +217,27 @@ describe('Domain entity schemas', () => {
       timestamp: '2026-12-16T12:00:07.000Z',
     });
     expect(failedEvent.type).toBe('job.failed');
+
+    const removedEvent = WallEventSchema.parse({
+      type: 'wall.item_removed',
+      eventId: 'evt_1',
+      jobId: 'job_1',
+      timestamp: '2026-12-16T12:00:08.000Z',
+    });
+    expect(removedEvent.type).toBe('wall.item_removed');
+
+    const reorderedEvent = WallEventSchema.parse({
+      type: 'wall.order_updated',
+      eventId: 'evt_1',
+      orderedJobIds: ['job_2', 'job_1'],
+      timestamp: '2026-12-16T12:00:09.000Z',
+    });
+    expect(reorderedEvent.type).toBe('wall.order_updated');
+
+    expect(PairWallDeviceSchema.parse({ code: 'ab12cd34' }).code).toBe('AB12CD34');
+    expect(UpdateWallItemActionSchema.parse({ action: 'move', direction: 'top' }).action).toBe(
+      'move',
+    );
 
     const guestJob = CreateGuestJobSchema.parse({
       stagingKey: 'staging/evt_1/foto.jpg',

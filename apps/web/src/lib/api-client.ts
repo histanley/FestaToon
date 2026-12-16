@@ -9,6 +9,10 @@ import type {
   PublicEventInfo,
   RegisterOwnerInput,
   UpdateEventInput,
+  UpdateWallItemAction,
+  WallDevice,
+  WallMuralItem,
+  WallStateResponse,
 } from '@festatoon/shared';
 
 const SESSION_STORAGE_KEY = 'festatoon.operator.session';
@@ -297,4 +301,73 @@ export async function getGuestJobTracking(deliveryToken: string): Promise<GuestJ
   }
   const data = (await response.json()) as { job: GuestJobTracking };
   return data.job;
+}
+
+export async function pairWallDevice(code: string): Promise<WallStateResponse> {
+  const response = await fetch(`${getApiBaseUrl()}/v1/wall/pair`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  if (!response.ok) {
+    throw new ApiClientError(response.status, await parseJsonError(response));
+  }
+  return (await response.json()) as WallStateResponse;
+}
+
+export async function getWallState(code: string): Promise<WallStateResponse> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/v1/wall/${encodeURIComponent(code)}/state`,
+  );
+  if (!response.ok) {
+    throw new ApiClientError(response.status, await parseJsonError(response));
+  }
+  return (await response.json()) as WallStateResponse;
+}
+
+export async function listWallDevices(eventId: string): Promise<WallDevice[]> {
+  const data = await authorizedFetch<{ devices: WallDevice[] }>(
+    `/v1/events/${encodeURIComponent(eventId)}/wall-devices`,
+  );
+  return data.devices;
+}
+
+export async function createWallDevice(eventId: string, name: string): Promise<WallDevice> {
+  const data = await authorizedFetch<{ device: WallDevice }>(
+    `/v1/events/${encodeURIComponent(eventId)}/wall-devices`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    },
+  );
+  return data.device;
+}
+
+export async function deleteWallDevice(eventId: string, deviceId: string): Promise<void> {
+  await authorizedFetch<void>(
+    `/v1/events/${encodeURIComponent(eventId)}/wall-devices/${encodeURIComponent(deviceId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function listEventWallItems(eventId: string): Promise<WallMuralItem[]> {
+  const data = await authorizedFetch<{ items: WallMuralItem[] }>(
+    `/v1/events/${encodeURIComponent(eventId)}/wall/items`,
+  );
+  return data.items;
+}
+
+export async function updateEventWallItem(
+  eventId: string,
+  jobId: string,
+  action: UpdateWallItemAction,
+): Promise<WallMuralItem[]> {
+  const data = await authorizedFetch<{ items: WallMuralItem[] }>(
+    `/v1/events/${encodeURIComponent(eventId)}/wall/items/${encodeURIComponent(jobId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(action),
+    },
+  );
+  return data.items;
 }

@@ -20,6 +20,10 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerGuestRoutes } from './routes/guest.js';
 import { registerStreamRoutes } from './routes/stream.js';
+import {
+  registerOperatorWallRoutes,
+  registerPublicWallRoutes,
+} from './routes/wall.js';
 import { AuthService, type AuthServiceConfig } from './services/auth.service.js';
 import {
   InMemoryEventStreamBus,
@@ -137,6 +141,26 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
       });
     },
     { prefix: '/v1/events' },
+  );
+
+  app.register(
+    async (instance) => {
+      await registerOperatorWallRoutes(instance, {
+        repository,
+        authService,
+        eventBus,
+      });
+    },
+    { prefix: '/v1/events' },
+  );
+
+  app.register(
+    async (instance) => {
+      await registerPublicWallRoutes(instance, {
+        repository,
+      });
+    },
+    { prefix: '/v1/wall' },
   );
 
   app.register(

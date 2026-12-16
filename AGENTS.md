@@ -40,7 +40,7 @@ Fluxo central do produto:
 
 | Caminho | Pacote | Responsabilidade |
 | --- | --- | --- |
-| `apps/web` | `@festatoon/web` | Frontend Next.js (App Router): Captura Mobile PWA (`/g/[code]`), Telão ao Vivo (`/wall/[slug]`), Entrega (`/c/[token]`), Operador (`/login`, `/dashboard`) e Admin (`/admin`) |
+| `apps/web` | `@festatoon/web` | Frontend Next.js (App Router): Captura Mobile PWA (`/g/[code]`), Telão ao Vivo (`/wall/[code]`), Entrega (`/c/[token]`), Operador (`/login`, `/dashboard`) e Admin (`/admin`) |
 | `apps/api` | `@festatoon/api` | API Fastify + Zod + SSE para stream em tempo real do Wall, ingestão de uploads e endpoints operacionais |
 | `apps/worker` | `@festatoon/worker` | Worker BullMQ + Redis: moderação, geração IA (line art → cor), renderização de impressão e notificações |
 | `packages/shared` | `@festatoon/shared` | Schemas Zod compartilhados, máquina de estados (`CaricatureJobStatus`) e contratos de eventos do Wall |

@@ -10,7 +10,7 @@ export interface StreamRoutesOptions {
 }
 
 /**
- * Registra o endpoint SSE em tempo real por evento (`/v1/events/:code/stream`).
+ * Registra o endpoint SSE em tempo real por evento ou dispositivo pareado (`/v1/events/:code/stream`).
  */
 export async function registerStreamRoutes(
   app: FastifyInstance,
@@ -27,9 +27,22 @@ export async function registerStreamRoutes(
 
   app.get<{ Params: { code: string } }>('/:code/stream', async (request, reply) => {
     const code = request.params.code.trim().toUpperCase();
-    const event = await options.repository.findEventByShortCode(code);
+    const device = await options.repository.findWallDeviceByCode(code);
+
+    if (device && device.status === 'revoked') {
+      return reply.status(403).send({ message: 'Dispositivo de telão revogado' });
+    }
+
+    const event = device
+      ? await options.repository.findEventById(device.eventId)
+      : await options.repository.findEventByShortCode(code);
+
     if (!event) {
       return reply.status(404).send({ message: 'Evento não encontrado' });
+    }
+
+    if (device) {
+      await options.repository.touchWallDeviceHeartbeat(device.id, 'online');
     }
 
     reply.hijack();
@@ -58,6 +71,9 @@ export async function registerStreamRoutes(
     const unsubscribe = await options.eventBus.subscribe(event.id, writeEvent);
 
     const heartbeatTimer = setInterval(() => {
+      if (device) {
+        void options.repository.touchWallDeviceHeartbeat(device.id, 'online').catch(() => undefined);
+      }
       writeEvent({
         type: 'wall.heartbeat',
         eventId: event.id,

@@ -6,6 +6,7 @@ import type {
   EventTheme,
   JobStatus,
   NewCreditLedgerEntry,
+  WallDeviceStatus,
 } from '@festatoon/shared';
 import { calculateCreditBalance } from '@festatoon/shared';
 
@@ -95,9 +96,30 @@ export interface JobRecord {
   lineArtReadyAt: Date | null;
   colorReadyAt: Date | null;
   readyAt: Date | null;
+  wallVisible: boolean;
+  wallPosition: number;
   selfiePurgeAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface WallDeviceRecord {
+  id: string;
+  ownerId: string;
+  eventId: string;
+  name: string;
+  deviceCode: string;
+  status: WallDeviceStatus;
+  lastHeartbeatAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateWallDeviceParams {
+  ownerId: string;
+  eventId: string;
+  name: string;
+  deviceCode: string;
 }
 
 export interface UpdateJobStateParams {
@@ -163,6 +185,17 @@ export interface OperatorRepository {
   listOwnerCreditEntries(ownerId: string): Promise<StoredCreditEntry[]>;
   getOwnerCreditBalance(ownerId: string): Promise<number>;
   appendCreditEntry(entry: NewCreditLedgerEntry): Promise<StoredCreditEntry>;
+
+  createWallDevice(params: CreateWallDeviceParams): Promise<WallDeviceRecord>;
+  listWallDevicesByEvent(eventId: string): Promise<WallDeviceRecord[]>;
+  findWallDeviceByCode(deviceCode: string): Promise<WallDeviceRecord | null>;
+  findWallDeviceById(id: string): Promise<WallDeviceRecord | null>;
+  touchWallDeviceHeartbeat(id: string, status: WallDeviceStatus): Promise<WallDeviceRecord>;
+  deleteWallDevice(id: string): Promise<void>;
+
+  listWallMuralItems(eventId: string): Promise<JobRecord[]>;
+  setJobWallVisibility(jobId: string, visible: boolean): Promise<JobRecord>;
+  reorderWallMuralItems(eventId: string, orderedJobIds: string[]): Promise<JobRecord[]>;
 }
 
 /**
@@ -190,6 +223,7 @@ export class InMemoryOperatorRepository implements OperatorRepository {
   private readonly refreshTokens = new Map<string, RefreshTokenRecord>();
   private readonly events = new Map<string, EventRecord>();
   private readonly jobs = new Map<string, JobRecord>();
+  private readonly wallDevices = new Map<string, WallDeviceRecord>();
   private readonly creditEntries: StoredCreditEntry[] = [];
 
   async findOwnerByEmail(email: string): Promise<OwnerRecord | null> {
@@ -345,6 +379,8 @@ export class InMemoryOperatorRepository implements OperatorRepository {
       lineArtReadyAt: null,
       colorReadyAt: null,
       readyAt: null,
+      wallVisible: true,
+      wallPosition: 0,
       selfiePurgeAt: params.selfiePurgeAt,
       createdAt: now,
       updatedAt: now,
@@ -412,6 +448,115 @@ export class InMemoryOperatorRepository implements OperatorRepository {
     };
     this.creditEntries.push(created);
     return { ...created };
+  }
+
+  async createWallDevice(params: CreateWallDeviceParams): Promise<WallDeviceRecord> {
+    const now = new Date();
+    const record: WallDeviceRecord = {
+      id: `wall_${randomUUID()}`,
+      ownerId: params.ownerId,
+      eventId: params.eventId,
+      name: params.name,
+      deviceCode: params.deviceCode.trim().toUpperCase(),
+      status: 'offline',
+      lastHeartbeatAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.wallDevices.set(record.id, record);
+    return { ...record };
+  }
+
+  async listWallDevicesByEvent(eventId: string): Promise<WallDeviceRecord[]> {
+    return Array.from(this.wallDevices.values())
+      .filter((device) => device.eventId === eventId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((device) => ({ ...device }));
+  }
+
+  async findWallDeviceByCode(deviceCode: string): Promise<WallDeviceRecord | null> {
+    const normalized = deviceCode.trim().toUpperCase();
+    for (const device of this.wallDevices.values()) {
+      if (device.deviceCode === normalized) {
+        return { ...device };
+      }
+    }
+    return null;
+  }
+
+  async findWallDeviceById(id: string): Promise<WallDeviceRecord | null> {
+    const device = this.wallDevices.get(id);
+    return device ? { ...device } : null;
+  }
+
+  async touchWallDeviceHeartbeat(
+    id: string,
+    status: WallDeviceStatus,
+  ): Promise<WallDeviceRecord> {
+    const existing = this.wallDevices.get(id);
+    if (!existing) {
+      throw new Error(`Dispositivo de telão não encontrado: ${id}`);
+    }
+    const now = new Date();
+    const updated: WallDeviceRecord = {
+      ...existing,
+      status,
+      lastHeartbeatAt: now,
+      updatedAt: now,
+    };
+    this.wallDevices.set(id, updated);
+    return { ...updated };
+  }
+
+  async deleteWallDevice(id: string): Promise<void> {
+    this.wallDevices.delete(id);
+  }
+
+  async listWallMuralItems(eventId: string): Promise<JobRecord[]> {
+    return Array.from(this.jobs.values())
+      .filter(
+        (job) =>
+          job.eventId === eventId &&
+          (job.status === 'ready' || job.status === 'printed') &&
+          job.wallVisible &&
+          Boolean(job.colorKey),
+      )
+      .sort((a, b) => {
+        if (a.wallPosition !== b.wallPosition) {
+          return a.wallPosition - b.wallPosition;
+        }
+        return (b.readyAt?.getTime() ?? 0) - (a.readyAt?.getTime() ?? 0);
+      })
+      .map((job) => ({ ...job }));
+  }
+
+  async setJobWallVisibility(jobId: string, visible: boolean): Promise<JobRecord> {
+    const existing = this.jobs.get(jobId);
+    if (!existing) {
+      throw new Error(`Job não encontrado: ${jobId}`);
+    }
+    const updated: JobRecord = {
+      ...existing,
+      wallVisible: visible,
+      updatedAt: new Date(),
+    };
+    this.jobs.set(jobId, updated);
+    return { ...updated };
+  }
+
+  async reorderWallMuralItems(eventId: string, orderedJobIds: string[]): Promise<JobRecord[]> {
+    const now = new Date();
+    orderedJobIds.forEach((jobId, index) => {
+      const existing = this.jobs.get(jobId);
+      if (existing && existing.eventId === eventId) {
+        this.jobs.set(jobId, {
+          ...existing,
+          wallPosition: index + 1,
+          updatedAt: now,
+        });
+      }
+    });
+    return this.listWallMuralItems(eventId);
   }
 }
 
@@ -545,6 +690,8 @@ export class PrismaOperatorRepository implements OperatorRepository {
     lineArtReadyAt: true,
     colorReadyAt: true,
     readyAt: true,
+    wallVisible: true,
+    wallPosition: true,
     selfiePurgeAt: true,
     createdAt: true,
     updatedAt: true,
@@ -639,6 +786,87 @@ export class PrismaOperatorRepository implements OperatorRepository {
         idempotencyKey: entry.idempotencyKey,
       },
     });
+  }
+
+  async createWallDevice(params: CreateWallDeviceParams): Promise<WallDeviceRecord> {
+    return this.prisma.wallDevice.create({
+      data: {
+        ownerId: params.ownerId,
+        eventId: params.eventId,
+        name: params.name,
+        deviceCode: params.deviceCode.trim().toUpperCase(),
+        status: 'offline',
+      },
+    });
+  }
+
+  async listWallDevicesByEvent(eventId: string): Promise<WallDeviceRecord[]> {
+    return this.prisma.wallDevice.findMany({
+      where: { eventId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findWallDeviceByCode(deviceCode: string): Promise<WallDeviceRecord | null> {
+    return this.prisma.wallDevice.findUnique({
+      where: { deviceCode: deviceCode.trim().toUpperCase() },
+    });
+  }
+
+  async findWallDeviceById(id: string): Promise<WallDeviceRecord | null> {
+    return this.prisma.wallDevice.findUnique({
+      where: { id },
+    });
+  }
+
+  async touchWallDeviceHeartbeat(
+    id: string,
+    status: WallDeviceStatus,
+  ): Promise<WallDeviceRecord> {
+    return this.prisma.wallDevice.update({
+      where: { id },
+      data: {
+        status,
+        lastHeartbeatAt: new Date(),
+      },
+    });
+  }
+
+  async deleteWallDevice(id: string): Promise<void> {
+    await this.prisma.wallDevice.delete({ where: { id } });
+  }
+
+  async listWallMuralItems(eventId: string): Promise<JobRecord[]> {
+    return this.prisma.job.findMany({
+      where: {
+        eventId,
+        wallVisible: true,
+        status: { in: ['ready', 'printed'] },
+        colorKey: { not: null },
+      },
+      orderBy: [{ wallPosition: 'asc' }, { readyAt: 'desc' }],
+      select: this.jobSelect,
+    });
+  }
+
+  async setJobWallVisibility(jobId: string, visible: boolean): Promise<JobRecord> {
+    return this.prisma.job.update({
+      where: { id: jobId },
+      data: { wallVisible: visible },
+      select: this.jobSelect,
+    });
+  }
+
+  async reorderWallMuralItems(eventId: string, orderedJobIds: string[]): Promise<JobRecord[]> {
+    await this.prisma.$transaction(
+      orderedJobIds.map((jobId, index) =>
+        this.prisma.job.updateMany({
+          where: { id: jobId, eventId },
+          data: { wallPosition: index + 1 },
+        }),
+      ),
+    );
+    return this.listWallMuralItems(eventId);
   }
 
   private mapEvent(row: {
