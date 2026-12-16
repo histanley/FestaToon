@@ -4,6 +4,7 @@ import {
 } from '@festatoon/ai-provider';
 import { prisma } from '@festatoon/db';
 import { createEmailProviderFromEnv } from './adapters/email.js';
+import { createPaymentProviderFromEnv } from './adapters/payment.js';
 import {
   MemoryStorageProvider,
   S3StorageProvider,
@@ -24,6 +25,7 @@ import {
   InMemoryGenerationQueue,
   type GenerationQueueAdapter,
 } from './services/generation-worker.js';
+import { MetricsRegistry } from './services/metrics.service.js';
 import { RetentionService } from './services/retention.service.js';
 
 const port = Number(process.env.API_PORT ?? 4000);
@@ -40,17 +42,19 @@ const repository = usePrismaStore
 const storage: StorageProvider =
   process.env.STORAGE_PROVIDER === 's3'
     ? new S3StorageProvider({
-        endpoint: process.env.S3_ENDPOINT ?? 'http://localhost:9000',
+        endpoint: process.env.S3_ENDPOINT || undefined,
         region: process.env.S3_REGION ?? 'us-east-1',
         bucket: process.env.S3_BUCKET ?? 'festatoon-private',
-        accessKeyId: process.env.S3_ACCESS_KEY ?? 'minioadmin',
-        secretAccessKey: process.env.S3_SECRET_KEY ?? 'minioadmin',
+        accessKeyId: process.env.S3_ACCESS_KEY || undefined,
+        secretAccessKey: process.env.S3_SECRET_KEY || undefined,
       })
     : new MemoryStorageProvider();
 
 const moderationProvider = createModerationProviderFromEnv();
 const caricatureProvider = createCaricatureProviderFromEnv();
 const emailProvider = createEmailProviderFromEnv();
+const paymentProvider = createPaymentProviderFromEnv();
+const metrics = new MetricsRegistry();
 const retentionService = new RetentionService({ repository, storage });
 
 const useBullMq = process.env.QUEUE_MODE === 'bullmq' && Boolean(process.env.REDIS_URL);
@@ -73,6 +77,7 @@ const generationQueue: GenerationQueueAdapter = useBullMq
       moderationProvider,
       caricatureProvider,
       eventBus,
+      metrics,
       generationTimeoutMs,
       maxRetries: jobMaxRetries,
     })
@@ -82,6 +87,7 @@ const generationQueue: GenerationQueueAdapter = useBullMq
       moderationProvider,
       caricatureProvider,
       eventBus,
+      metrics,
       generationTimeoutMs,
       maxRetries: jobMaxRetries,
     });
@@ -90,7 +96,20 @@ const app = buildServer({
   repository,
   storage,
   emailProvider,
+  paymentProvider,
   retentionService,
+  metrics,
+  readinessChecks: usePrismaStore
+    ? [
+        {
+          name: 'postgres',
+          check: async () => {
+            await prisma.$queryRaw`SELECT 1`;
+            return true;
+          },
+        },
+      ]
+    : [],
   moderationProvider,
   caricatureProvider,
   eventBus,

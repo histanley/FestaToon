@@ -208,6 +208,14 @@ export async function registerGuestRoutes(
       });
     }
 
+    const ownerBalance = await options.repository.getOwnerCreditBalance(event.ownerId);
+    if (ownerBalance <= 0) {
+      return reply.status(402).send({
+        message:
+          'Este evento está sem créditos disponíveis no momento. Avise o organizador para recarregar o saldo',
+      });
+    }
+
     const limit = options.rateLimiter.checkAndConsume({
       ip: request.ip,
       eventId: event.id,

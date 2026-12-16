@@ -8,6 +8,7 @@ import {
 } from '@festatoon/ai-provider';
 import { JOB_STATUSES } from '@festatoon/shared';
 import { MockEmailProvider, type EmailProvider } from './adapters/email.js';
+import { createPaymentProviderFromEnv, type PaymentProvider } from './adapters/payment.js';
 import {
   MemoryStorageProvider,
   type StorageProvider,
@@ -18,6 +19,7 @@ import {
   type OperatorRepository,
 } from './repositories/operator.repository.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerBillingRoutes } from './routes/billing.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerGalleryRoutes } from './routes/gallery.js';
 import { registerGuestRoutes } from './routes/guest.js';
@@ -35,13 +37,22 @@ import {
   InMemoryGenerationQueue,
   type GenerationQueueAdapter,
 } from './services/generation-worker.js';
+import { MetricsRegistry } from './services/metrics.service.js';
 import { RetentionService } from './services/retention.service.js';
+
+export interface ReadinessCheckFn {
+  name: string;
+  check: () => Promise<boolean>;
+}
 
 export interface BuildServerOptions {
   repository?: OperatorRepository;
   storage?: StorageProvider;
   emailProvider?: EmailProvider;
+  paymentProvider?: PaymentProvider;
   retentionService?: RetentionService;
+  metrics?: MetricsRegistry;
+  readinessChecks?: ReadinessCheckFn[];
   guestRateLimiter?: GuestRateLimiter;
   moderationProvider?: ModerationProvider;
   caricatureProvider?: CaricatureProvider;
@@ -59,16 +70,25 @@ export interface BuildServerOptions {
 }
 
 /**
- * Constrói e configura o servidor Fastify com auth, eventos, upload seguro, worker e SSE.
+ * Constrói e configura o servidor Fastify com auth, eventos, upload seguro, billing, observabilidade e SSE.
  */
 export function buildServer(options?: BuildServerOptions): FastifyInstance {
+  const isTestEnv = process.env.NODE_ENV === 'test';
   const app = Fastify({
-    logger: process.env.NODE_ENV !== 'test',
+    logger: isTestEnv
+      ? false
+      : {
+          level: process.env.LOG_LEVEL ?? 'info',
+          redact: ['req.headers.authorization', 'body.password', 'body.refreshToken'],
+          base: { service: 'festatoon-api', env: process.env.NODE_ENV ?? 'development' },
+        },
   });
 
   const repository = options?.repository ?? new InMemoryOperatorRepository();
   const storage = options?.storage ?? new MemoryStorageProvider();
   const emailProvider = options?.emailProvider ?? new MockEmailProvider();
+  const paymentProvider = options?.paymentProvider ?? createPaymentProviderFromEnv();
+  const metrics = options?.metrics ?? new MetricsRegistry();
   const retentionService =
     options?.retentionService ?? new RetentionService({ repository, storage });
   const guestRateLimiter = options?.guestRateLimiter ?? new GuestRateLimiter();
@@ -94,6 +114,7 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
       moderationProvider,
       caricatureProvider,
       eventBus,
+      metrics,
       generationTimeoutMs,
       maxRetries,
     });
@@ -110,8 +131,53 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
     return {
       status: 'ok',
       service: 'festatoon-api',
+      uptimeSeconds: metrics.getSnapshot().uptimeSeconds,
       timestamp: new Date().toISOString(),
     };
+  });
+
+  app.get('/health/ready', async (_request, reply) => {
+    const customChecks = options?.readinessChecks ?? [];
+    const results: Record<string, 'ok' | 'fail'> = {
+      repository: 'ok',
+      storage: 'ok',
+    };
+
+    try {
+      await repository.findEventByShortCode('__HEALTHCHECK__');
+    } catch {
+      results.repository = 'fail';
+    }
+
+    try {
+      await storage.getObject('__healthcheck__.bin');
+    } catch {
+      results.storage = 'fail';
+    }
+
+    for (const checkItem of customChecks) {
+      try {
+        results[checkItem.name] = (await checkItem.check()) ? 'ok' : 'fail';
+      } catch {
+        results[checkItem.name] = 'fail';
+      }
+    }
+
+    const healthy = Object.values(results).every((status) => status === 'ok');
+    return reply.status(healthy ? 200 : 503).send({
+      status: healthy ? 'ready' : 'degraded',
+      service: 'festatoon-api',
+      checks: results,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/v1/metrics', async () => {
+    return metrics.getSnapshot();
+  });
+
+  app.get('/metrics', async (_request, reply) => {
+    return reply.header('Content-Type', 'text/plain; version=0.0.4').send(metrics.toPrometheusText());
   });
 
   app.get('/v1/meta/job-statuses', async () => {
@@ -119,6 +185,17 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
       statuses: JOB_STATUSES,
     };
   });
+
+  app.register(
+    async (instance) => {
+      await registerBillingRoutes(instance, {
+        repository,
+        authService,
+        paymentProvider,
+      });
+    },
+    { prefix: '/v1/billing' },
+  );
 
   app.register(
     async (instance) => {

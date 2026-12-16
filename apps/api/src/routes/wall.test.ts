@@ -97,8 +97,21 @@ describe('Telão ao vivo (/v1/wall) e controles do mural pelo operador', () => {
     return jobRes.json() as { jobId: string; deliveryToken: string };
   }
 
+  async function waitUntilReady(
+    repository: InMemoryOperatorRepository,
+    jobIds: string[],
+  ): Promise<void> {
+    for (let i = 0; i < 40; i += 1) {
+      const jobs = await Promise.all(jobIds.map((id) => repository.findJobById(id)));
+      if (jobs.every((job) => job?.status === 'ready')) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  }
+
   it('cria dispositivo com código de 8 caracteres, pareia TV e lista mural atualizado', async () => {
-    const { app, event, ownerA } = await setupScenario();
+    const { app, repository, event, ownerA } = await setupScenario();
 
     const createDeviceRes = await app.inject({
       method: 'POST',
@@ -130,8 +143,7 @@ describe('Telão ao vivo (/v1/wall) e controles do mural pelo operador', () => {
     expect(pairBody.streamPath).toBe(`/v1/events/${device.deviceCode}/stream`);
 
     const j1 = await sendGuestSelfie(app, event.shortCode, 'Convidado 1');
-    // Aguarda fila in-memory concluir o mock instantâneo
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await waitUntilReady(repository, [j1.jobId]);
 
     const stateRes = await app.inject({
       method: 'GET',
@@ -147,11 +159,11 @@ describe('Telão ao vivo (/v1/wall) e controles do mural pelo operador', () => {
   });
 
   it('permite mover e remover caricaturas do mural em um toque e bloqueia outro Owner (403)', async () => {
-    const { app, event, ownerA, ownerB } = await setupScenario();
+    const { app, repository, event, ownerA, ownerB } = await setupScenario();
 
     const j1 = await sendGuestSelfie(app, event.shortCode, 'Ana');
     const j2 = await sendGuestSelfie(app, event.shortCode, 'Bruno');
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await waitUntilReady(repository, [j1.jobId, j2.jobId]);
 
     const initialListRes = await app.inject({
       method: 'GET',

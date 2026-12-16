@@ -1,0 +1,126 @@
+name: Deploy Staging (AWS ECS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Tag da imagem Docker (padrão: SHA do commit)'
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-staging-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER_STAGING || 'festatoon-staging-cluster' }}
+  ECS_API_SERVICE: ${{ vars.ECS_API_SERVICE_STAGING || 'festatoon-staging-api' }}
+  ECS_WEB_SERVICE: ${{ vars.ECS_WEB_SERVICE_STAGING || 'festatoon-staging-web' }}
+  ECR_API_REPO: ${{ vars.ECR_API_REPO || 'festatoon-staging-api' }}
+  ECR_WEB_REPO: ${{ vars.ECR_WEB_REPO || 'festatoon-staging-web' }}
+
+jobs:
+  verify:
+    name: Validar código, testes e Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint, Typecheck, Testes e Build
+        run: pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Validar Terraform (fmt e validate)
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+  deploy_staging:
+    name: Build Docker, Push ECR e Deploy ECS Staging
+    needs: verify
+    if: ${{ vars.AWS_ROLE_TO_ASSUME != '' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Autenticar na AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login no Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Definir tag das imagens
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.image_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_SHA::12}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build e Push da imagem @festatoon/api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_API_REPO }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_API_REPO }}:latest
+
+      - name: Build e Push da imagem @festatoon/web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.STAGING_API_PUBLIC_URL || 'http://localhost:4000' }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_WEB_REPO }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_WEB_REPO }}:latest
+
+      - name: Atualizar serviços ECS (API e Web) e aguardar estabilização
+        run: |
+          aws ecs update-service --cluster "${{ env.ECS_CLUSTER }}" --service "${{ env.ECS_API_SERVICE }}" --force-new-deployment
+          aws ecs update-service --cluster "${{ env.ECS_CLUSTER }}" --service "${{ env.ECS_WEB_SERVICE }}" --force-new-deployment
+          aws ecs wait services-stable --cluster "${{ env.ECS_CLUSTER }}" --services "${{ env.ECS_API_SERVICE }}" "${{ env.ECS_WEB_SERVICE }}"
+
+      - name: Smoke check de saúde pós-deploy
+        if: ${{ vars.STAGING_API_PUBLIC_URL != '' }}
+        run: |
+          curl --fail --silent --show-error "${{ vars.STAGING_API_PUBLIC_URL }}/health"
+          curl --fail --silent --show-error "${{ vars.STAGING_API_PUBLIC_URL }}/health/ready"

@@ -33,6 +33,19 @@ export function calculateCreditBalance(entries: readonly CreditBalanceItem[]): n
 }
 
 /**
+ * Indica se o operador já possui ao menos uma compra de pacote confirmada no ledger.
+ * Contas sem compra permanecem em modo DEMO (com marca d'água nas artes geradas).
+ */
+export function hasPurchasedCredits(entries: readonly CreditLedgerRecord[]): boolean {
+  return entries.some(
+    (entry) =>
+      entry.entryType === 'grant' &&
+      entry.amount > 0 &&
+      entry.idempotencyKey.startsWith('purchase:'),
+  );
+}
+
+/**
  * Builds the append-only consume entry when a job enters `queued`, enforcing balance and idempotency.
  */
 export function buildQueueConsumeEntry(params: {

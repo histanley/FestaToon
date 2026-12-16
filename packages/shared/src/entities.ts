@@ -496,3 +496,46 @@ export const WallEventSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type WallEvent = z.infer<typeof WallEventSchema>;
+
+export const CreditPackageSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(2),
+  description: z.string().min(2),
+  credits: z.number().int().positive(),
+  priceCents: z.number().int().positive(),
+  currency: z.literal('BRL').default('BRL'),
+  highlighted: z.boolean().default(false),
+});
+export type CreditPackage = z.infer<typeof CreditPackageSchema>;
+
+export const PurchaseCreditsSchema = z.object({
+  packageId: z.string().trim().min(1, 'Selecione um pacote de créditos'),
+});
+export type PurchaseCreditsInput = z.infer<typeof PurchaseCreditsSchema>;
+
+export const CreditSummaryResponseSchema = z.object({
+  balance: z.number().int(),
+  isDemoMode: z.boolean(),
+  hasPurchasedCredits: z.boolean(),
+  packages: z.array(CreditPackageSchema),
+  entries: z.array(CreditLedgerEntrySchema),
+});
+export type CreditSummaryResponse = z.infer<typeof CreditSummaryResponseSchema>;
+
+export const MetricsSnapshotSchema = z.object({
+  uptimeSeconds: z.number().nonnegative(),
+  totalJobsProcessed: z.number().int().nonnegative(),
+  readyJobs: z.number().int().nonnegative(),
+  failedJobs: z.number().int().nonnegative(),
+  rejectedJobs: z.number().int().nonnegative(),
+  failureRate: z.number().min(0).max(1),
+  rejectionRate: z.number().min(0).max(1),
+  generationDurationMs: z.object({
+    count: z.number().int().nonnegative(),
+    avg: z.number().nonnegative(),
+    min: z.number().nonnegative(),
+    max: z.number().nonnegative(),
+    p95: z.number().nonnegative(),
+  }),
+});
+export type MetricsSnapshot = z.infer<typeof MetricsSnapshotSchema>;

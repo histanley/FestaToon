@@ -2,6 +2,7 @@ import type {
   AuthOwnerProfile,
   AuthTokensResponse,
   CreateEventInput,
+  CreditSummaryResponse,
   Event,
   EventGalleryItem,
   EventPurgeResult,
@@ -425,4 +426,30 @@ export async function purgeEventData(eventId: string): Promise<EventPurgeResult>
     { method: 'POST' },
   );
   return data.result;
+}
+
+export interface PurchaseCreditResult {
+  payment: {
+    paymentId: string;
+    provider: string;
+    packageId: string;
+    packageName: string;
+    creditsAdded: number;
+    priceCents: number;
+    confirmedAt: string;
+  };
+  balance: number;
+  isDemoMode: boolean;
+  hasPurchasedCredits: boolean;
+}
+
+export async function getBillingSummary(): Promise<CreditSummaryResponse> {
+  return authorizedFetch<CreditSummaryResponse>('/v1/billing/summary');
+}
+
+export async function purchaseCreditPackage(packageId: string): Promise<PurchaseCreditResult> {
+  return authorizedFetch<PurchaseCreditResult>('/v1/billing/purchase', {
+    method: 'POST',
+    body: JSON.stringify({ packageId }),
+  });
 }

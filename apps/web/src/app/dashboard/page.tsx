@@ -3,10 +3,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { EVENT_THEMES, type Event, type EventTheme } from '@festatoon/shared';
+import {
+  EVENT_THEMES,
+  type CreditSummaryResponse,
+  type Event,
+  type EventTheme,
+} from '@festatoon/shared';
 import {
   ApiClientError,
   createEvent,
+  getBillingSummary,
   getCurrentOwner,
   listEvents,
   loadStoredSession,
@@ -24,6 +30,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [ownerName, setOwnerName] = useState<string>('');
   const [events, setEvents] = useState<Event[]>([]);
+  const [billing, setBilling] = useState<CreditSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,10 +50,15 @@ export default function DashboardPage() {
     let cancelled = false;
     async function loadData() {
       try {
-        const [owner, ownerEvents] = await Promise.all([getCurrentOwner(), listEvents()]);
+        const [owner, ownerEvents, billingSummary] = await Promise.all([
+          getCurrentOwner(),
+          listEvents(),
+          getBillingSummary(),
+        ]);
         if (!cancelled) {
           setOwnerName(owner.name);
           setEvents(ownerEvents);
+          setBilling(billingSummary);
         }
       } catch (err) {
         if (!cancelled) {
@@ -117,7 +129,15 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {billing && (
+            <Link href="/dashboard/credits" className="btn btn-secondary">
+              Saldo: {billing.balance} {billing.isDemoMode ? '• DEMO' : ''}
+            </Link>
+          )}
+          <Link href="/dashboard/credits" className="btn btn-primary">
+            Créditos e Pacotes
+          </Link>
           <Link href="/" className="btn btn-secondary">
             Início
           </Link>

@@ -150,15 +150,15 @@ export class MemoryStorageProvider implements StorageProvider {
 }
 
 export interface S3StorageConfig {
-  endpoint: string;
+  endpoint?: string;
   region: string;
   bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
 }
 
 /**
- * Implementação compatível com S3 e MinIO usando URLs pré-assinadas e bucket privado.
+ * Implementação compatível com AWS S3 e MinIO usando URLs pré-assinadas e bucket privado.
  */
 export class S3StorageProvider implements StorageProvider {
   private readonly client: S3Client;
@@ -167,13 +167,21 @@ export class S3StorageProvider implements StorageProvider {
   constructor(config: S3StorageConfig) {
     this.bucket = config.bucket;
     this.client = new S3Client({
-      endpoint: config.endpoint,
       region: config.region,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: config.accessKeyId,
-        secretAccessKey: config.secretAccessKey,
-      },
+      ...(config.endpoint
+        ? {
+            endpoint: config.endpoint,
+            forcePathStyle: true,
+          }
+        : {}),
+      ...(config.accessKeyId && config.secretAccessKey
+        ? {
+            credentials: {
+              accessKeyId: config.accessKeyId,
+              secretAccessKey: config.secretAccessKey,
+            },
+          }
+        : {}),
     });
   }
 

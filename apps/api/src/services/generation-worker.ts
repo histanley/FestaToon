@@ -2,14 +2,17 @@ import type { CaricatureProvider, ModerationProvider } from '@festatoon/ai-provi
 import {
   assertValidJobTransition,
   evaluateCreditActionForTransition,
+  hasPurchasedCredits,
   InsufficientCreditsError,
   type JobStatus,
 } from '@festatoon/shared';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { StorageProvider } from '../adapters/storage.js';
+import { applyDemoWatermark } from '../lib/watermark.js';
 import type { EventRecord, JobRecord, OperatorRepository } from '../repositories/operator.repository.js';
 import type { EventStreamBus } from './event-stream-bus.js';
+import type { MetricsRegistry } from './metrics.service.js';
 
 export const GENERATION_QUEUE_NAME = 'caricature-generation';
 
@@ -29,6 +32,7 @@ export interface GenerationWorkerDependencies {
   moderationProvider: ModerationProvider;
   caricatureProvider: CaricatureProvider;
   eventBus: EventStreamBus;
+  metrics?: MetricsRegistry;
   generationTimeoutMs?: number;
 }
 
@@ -99,6 +103,7 @@ export async function processGenerationAttempt(
           status: next,
           rejectionReason: reason,
         });
+        deps.metrics?.recordJobRejected();
         await deps.eventBus.publish({
           type: 'job.rejected',
           eventId: currentJob.eventId,
@@ -134,6 +139,7 @@ export async function processGenerationAttempt(
           status: rejectedStatus,
           rejectionReason: reason,
         });
+        deps.metrics?.recordJobRejected();
         await deps.eventBus.publish({
           type: 'job.rejected',
           eventId: currentJob.eventId,
@@ -155,6 +161,7 @@ export async function processGenerationAttempt(
         status: rejectedStatus,
         rejectionReason: reason,
       });
+      deps.metrics?.recordJobRejected();
       await deps.eventBus.publish({
         type: 'job.rejected',
         eventId: currentJob.eventId,
@@ -173,8 +180,11 @@ export async function processGenerationAttempt(
   }
 
   if (currentJob.status === 'generating') {
+    const generationStartedAt = Date.now();
     try {
-      return await runGenerationStage(currentJob, event, selfieBuffer, timeoutMs, deps);
+      const completed = await runGenerationStage(currentJob, event, selfieBuffer, timeoutMs, deps);
+      deps.metrics?.recordJobReady(Date.now() - generationStartedAt);
+      return completed;
     } catch (error) {
       if (attemptNumber < maxAttempts) {
         throw error;
@@ -204,6 +214,7 @@ export async function processGenerationAttempt(
         status: failedStatus,
         errorMessage,
       });
+      deps.metrics?.recordJobFailed(Date.now() - generationStartedAt);
 
       await deps.eventBus.publish({
         type: 'job.failed',
@@ -272,10 +283,16 @@ async function runGenerationStage(
       signal,
     });
 
+    const entries = await deps.repository.listOwnerCreditEntries(updatedJob.ownerId);
+    const isDemoMode = !hasPurchasedCredits(entries);
+    const finalColorBuffer = isDemoMode
+      ? await applyDemoWatermark(colorOutput.buffer)
+      : colorOutput.buffer;
+
     const colorKey = `generated/${updatedJob.ownerId}/${updatedJob.eventId}/${updatedJob.id}/color.png`;
     await deps.storage.putObject({
       key: colorKey,
-      body: colorOutput.buffer,
+      body: finalColorBuffer,
       contentType: colorOutput.mimeType,
     });
 
