@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { GeminiCaricatureProvider } from './gemini-caricature-provider.js';
 
 export const CARICATURE_STYLE_PRESETS = [
   'classic-toon',
@@ -28,11 +29,14 @@ export interface GeneratedImageOutput {
 }
 
 /**
- * Contrato para provedores de geração de caricatura em 2 etapas (line art -> colorida).
+ * Contrato para provedores de geração de caricatura.
+ * No fluxo padrão (1 chamada IA + extração local), `generateCaricature` / `generateColor`
+ * gera a arte colorida e o `LineArtExtractor` deriva o traço alinhado localmente.
  */
 export interface CaricatureProvider {
   generateLineArt(input: CaricatureGenerationInput): Promise<GeneratedImageOutput>;
   generateColor(input: CaricatureColorInput): Promise<GeneratedImageOutput>;
+  generateCaricature?(input: CaricatureGenerationInput): Promise<GeneratedImageOutput>;
 }
 
 export interface MockCaricatureProviderOptions {
@@ -51,6 +55,7 @@ export class MockCaricatureProvider implements CaricatureProvider {
   private readonly failTimes: number;
   private readonly failureTriggerKeyword: string;
   private readonly lineArtAttempts = new Map<string, number>();
+  private readonly colorAttempts = new Map<string, number>();
 
   constructor(options?: MockCaricatureProviderOptions) {
     this.delayMs = options?.delayMs ?? 300;
@@ -89,7 +94,10 @@ export class MockCaricatureProvider implements CaricatureProvider {
   async generateColor(input: CaricatureColorInput): Promise<GeneratedImageOutput> {
     await sleepWithSignal(this.delayMs, input.signal);
 
-    if (this.failAlways || this.containsFailureKeyword(input)) {
+    const attemptCount = (this.colorAttempts.get(input.jobId) ?? 0) + 1;
+    this.colorAttempts.set(input.jobId, attemptCount);
+
+    if (this.shouldFail(input, attemptCount)) {
       throw new Error('Falha simulada na colorização da caricatura (mock)');
     }
 
@@ -114,6 +122,13 @@ export class MockCaricatureProvider implements CaricatureProvider {
 
     const buffer = await sharp(Buffer.from(svg, 'utf8')).png().toBuffer();
     return { buffer, mimeType: 'image/png' };
+  }
+
+  async generateCaricature(input: CaricatureGenerationInput): Promise<GeneratedImageOutput> {
+    return this.generateColor({
+      ...input,
+      lineArtBuffer: Buffer.alloc(0),
+    });
   }
 
   private shouldFail(input: CaricatureGenerationInput, attemptCount: number): boolean {
@@ -144,8 +159,15 @@ export function createCaricatureProviderFromEnv(
     return new MockCaricatureProvider({ delayMs });
   }
 
+  if (providerName === 'gemini' || providerName === 'nano-banana') {
+    return new GeminiCaricatureProvider({
+      apiKey: env.GEMINI_API_KEY,
+      model: env.GEMINI_IMAGE_MODEL,
+    });
+  }
+
   throw new Error(
-    `Provedor de IA "${providerName}" ainda não configurado neste ambiente. Use AI_PROVIDER=mock`,
+    `Provedor de IA "${providerName}" não reconhecido. Use AI_PROVIDER=mock ou AI_PROVIDER=gemini`,
   );
 }
 

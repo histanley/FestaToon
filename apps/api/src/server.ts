@@ -3,7 +3,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import {
   createCaricatureProviderFromEnv,
   createModerationProviderFromEnv,
+  SharpLineArtExtractor,
   type CaricatureProvider,
+  type LineArtExtractor,
   type ModerationProvider,
 } from '@festatoon/ai-provider';
 import { JOB_STATUSES } from '@festatoon/shared';
@@ -56,6 +58,7 @@ export interface BuildServerOptions {
   guestRateLimiter?: GuestRateLimiter;
   moderationProvider?: ModerationProvider;
   caricatureProvider?: CaricatureProvider;
+  lineArtExtractor?: LineArtExtractor;
   eventBus?: EventStreamBus;
   generationQueue?: GenerationQueueAdapter;
   webPublicUrl?: string;
@@ -96,6 +99,7 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
     options?.moderationProvider ?? createModerationProviderFromEnv();
   const caricatureProvider =
     options?.caricatureProvider ?? createCaricatureProviderFromEnv();
+  const lineArtExtractor = options?.lineArtExtractor ?? new SharpLineArtExtractor();
   const eventBus = options?.eventBus ?? new InMemoryEventStreamBus();
 
   const envTimeoutMs = Number(process.env.JOB_GENERATION_TIMEOUT_MS);
@@ -113,6 +117,7 @@ export function buildServer(options?: BuildServerOptions): FastifyInstance {
       storage,
       moderationProvider,
       caricatureProvider,
+      lineArtExtractor,
       eventBus,
       metrics,
       generationTimeoutMs,

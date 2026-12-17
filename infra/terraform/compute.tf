@@ -45,9 +45,12 @@ resource "aws_iam_role_policy" "ecs_execution_secrets" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue"]
-        Resource = [aws_secretsmanager_secret.api_runtime.arn]
+        Effect = "Allow"
+        Action = ["secretsmanager:GetSecretValue"]
+        Resource = [
+          aws_secretsmanager_secret.api_runtime.arn,
+          aws_secretsmanager_secret.external_providers.arn
+        ]
       }
     ]
   })
@@ -59,7 +62,7 @@ resource "aws_iam_role" "api_task" {
 }
 
 resource "aws_iam_role_policy" "api_s3_access" {
-  name = "${local.name_prefix}-api-s3-policy"
+  name = "${local.name_prefix}-api-s3-and-rekognition-policy"
   role = aws_iam_role.api_task.id
 
   policy = jsonencode({
@@ -77,6 +80,11 @@ resource "aws_iam_role_policy" "api_s3_access" {
           aws_s3_bucket.media.arn,
           "${aws_s3_bucket.media.arn}/*"
         ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["rekognition:DetectModerationLabels"]
+        Resource = "*"
       }
     ]
   })
@@ -177,27 +185,39 @@ resource "aws_ecs_task_definition" "api" {
         { name = "QUEUE_MODE", value = "bullmq" },
         { name = "REDIS_URL", value = "redis://${aws_elasticache_cluster.redis.cache_nodes[0].address}:6379" },
         { name = "STORAGE_PROVIDER", value = "s3" },
+        { name = "AWS_REGION", value = var.aws_region },
         { name = "S3_REGION", value = var.aws_region },
         { name = "S3_BUCKET", value = aws_s3_bucket.media.bucket },
         { name = "AI_PROVIDER", value = var.ai_provider },
         { name = "MODERATION_PROVIDER", value = var.moderation_provider },
+        { name = "GEMINI_IMAGE_MODEL", value = var.gemini_image_model },
+        { name = "GEMINI_MODERATION_MODEL", value = var.gemini_moderation_model },
+        { name = "REKOGNITION_MIN_CONFIDENCE", value = tostring(var.rekognition_min_confidence) },
         { name = "WEB_PUBLIC_URL", value = "http://${aws_lb.main.dns_name}" },
         { name = "LOG_LEVEL", value = "info" }
       ]
-      secrets = [
-        {
-          name      = "DATABASE_URL"
-          valueFrom = "${aws_secretsmanager_secret.api_runtime.arn}:DATABASE_URL::"
-        },
-        {
-          name      = "JWT_ACCESS_SECRET"
-          valueFrom = "${aws_secretsmanager_secret.api_runtime.arn}:JWT_ACCESS_SECRET::"
-        },
-        {
-          name      = "JWT_REFRESH_SECRET"
-          valueFrom = "${aws_secretsmanager_secret.api_runtime.arn}:JWT_REFRESH_SECRET::"
-        }
-      ]
+      secrets = concat(
+        [
+          {
+            name      = "DATABASE_URL"
+            valueFrom = "${aws_secretsmanager_secret.api_runtime.arn}:DATABASE_URL::"
+          },
+          {
+            name      = "JWT_ACCESS_SECRET"
+            valueFrom = "${aws_secretsmanager_secret.api_runtime.arn}:JWT_ACCESS_SECRET::"
+          },
+          {
+            name      = "JWT_REFRESH_SECRET"
+            valueFrom = "${aws_secretsmanager_secret.api_runtime.arn}:JWT_REFRESH_SECRET::"
+          }
+        ],
+        var.enable_gemini_secret_injection ? [
+          {
+            name      = "GEMINI_API_KEY"
+            valueFrom = "${aws_secretsmanager_secret.external_providers.arn}:GEMINI_API_KEY::"
+          }
+        ] : []
+      )
       logConfiguration = {
         logDriver = "awslogs"
         options = {

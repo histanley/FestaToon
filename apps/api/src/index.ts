@@ -1,6 +1,7 @@
 import {
   createCaricatureProviderFromEnv,
   createModerationProviderFromEnv,
+  SharpLineArtExtractor,
 } from '@festatoon/ai-provider';
 import { prisma } from '@festatoon/db';
 import { createEmailProviderFromEnv } from './adapters/email.js';
@@ -52,6 +53,7 @@ const storage: StorageProvider =
 
 const moderationProvider = createModerationProviderFromEnv();
 const caricatureProvider = createCaricatureProviderFromEnv();
+const lineArtExtractor = new SharpLineArtExtractor();
 const emailProvider = createEmailProviderFromEnv();
 const paymentProvider = createPaymentProviderFromEnv();
 const metrics = new MetricsRegistry();
@@ -76,6 +78,7 @@ const generationQueue: GenerationQueueAdapter = useBullMq
       storage,
       moderationProvider,
       caricatureProvider,
+      lineArtExtractor,
       eventBus,
       metrics,
       generationTimeoutMs,
@@ -86,6 +89,7 @@ const generationQueue: GenerationQueueAdapter = useBullMq
       storage,
       moderationProvider,
       caricatureProvider,
+      lineArtExtractor,
       eventBus,
       metrics,
       generationTimeoutMs,
@@ -112,6 +116,7 @@ const app = buildServer({
     : [],
   moderationProvider,
   caricatureProvider,
+  lineArtExtractor,
   eventBus,
   generationQueue,
   maxUploadBytes: maxUploadMb * 1024 * 1024,

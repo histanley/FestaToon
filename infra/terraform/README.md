@@ -27,3 +27,15 @@ terraform apply -var-file=environments/staging/terraform.tfvars.example
    - `GET http://<alb_dns_name>/health`
    - `GET http://<alb_dns_name>/health/ready`
    - `GET http://<alb_dns_name>/v1/metrics`
+
+## Habilitando IA Real (Gemini Nano Banana + Amazon Rekognition)
+
+O acesso ao **Amazon Rekognition** (`rekognition:DetectModerationLabels`) já é concedido automaticamente via IAM Task Role do ECS (sem chaves AWS estáticas). Para habilitar o Gemini sem guardar nenhum segredo no repositório:
+
+```bash
+aws secretsmanager put-secret-value \
+  --secret-id "$(terraform output -raw external_providers_secret_arn)" \
+  --secret-string '{"GEMINI_API_KEY":"SUA_CHAVE_GEMINI_AQUI"}'
+```
+
+Em seguida, aplique com `ai_provider = "gemini"`, `moderation_provider = "rekognition-gemini"` e `enable_gemini_secret_injection = true`.

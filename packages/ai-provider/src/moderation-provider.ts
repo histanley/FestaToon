@@ -1,4 +1,7 @@
 import { sleepWithSignal } from './caricature-provider.js';
+import { ChainedModerationProvider } from './chained-moderation-provider.js';
+import { GeminiTextModerationProvider } from './gemini-text-moderation-provider.js';
+import { RekognitionImageModerationProvider } from './rekognition-moderation-provider.js';
 
 export interface ModerationInput {
   guestName: string;
@@ -93,7 +96,22 @@ export function createModerationProviderFromEnv(
     return new MockModerationProvider({ delayMs });
   }
 
+  if (providerName === 'rekognition-gemini' || providerName === 'aws-gemini') {
+    const minConfidence = Number(env.REKOGNITION_MIN_CONFIDENCE);
+    return new ChainedModerationProvider([
+      new RekognitionImageModerationProvider({
+        region: env.AWS_REGION,
+        minConfidence:
+          Number.isFinite(minConfidence) && minConfidence > 0 ? minConfidence : undefined,
+      }),
+      new GeminiTextModerationProvider({
+        apiKey: env.GEMINI_API_KEY,
+        model: env.GEMINI_MODERATION_MODEL,
+      }),
+    ]);
+  }
+
   throw new Error(
-    `Provedor de moderação "${providerName}" ainda não configurado neste ambiente. Use MODERATION_PROVIDER=mock`,
+    `Provedor de moderação "${providerName}" não reconhecido. Use MODERATION_PROVIDER=mock ou MODERATION_PROVIDER=rekognition-gemini`,
   );
 }

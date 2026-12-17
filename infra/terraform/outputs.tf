@@ -37,3 +37,8 @@ output "secrets_manager_arn" {
   description = "ARN do segredo com DATABASE_URL e chaves JWT no AWS Secrets Manager"
   value       = aws_secretsmanager_secret.api_runtime.arn
 }
+
+output "external_providers_secret_arn" {
+  description = "ARN do segredo dedicado para GEMINI_API_KEY no AWS Secrets Manager"
+  value       = aws_secretsmanager_secret.external_providers.arn
+}

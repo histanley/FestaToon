@@ -1,4 +1,9 @@
-import type { CaricatureProvider, ModerationProvider } from '@festatoon/ai-provider';
+import {
+  SharpLineArtExtractor,
+  type CaricatureProvider,
+  type LineArtExtractor,
+  type ModerationProvider,
+} from '@festatoon/ai-provider';
 import {
   assertValidJobTransition,
   evaluateCreditActionForTransition,
@@ -31,6 +36,7 @@ export interface GenerationWorkerDependencies {
   storage: StorageProvider;
   moderationProvider: ModerationProvider;
   caricatureProvider: CaricatureProvider;
+  lineArtExtractor?: LineArtExtractor;
   eventBus: EventStreamBus;
   metrics?: MetricsRegistry;
   generationTimeoutMs?: number;
@@ -38,6 +44,7 @@ export interface GenerationWorkerDependencies {
 
 const DEFAULT_GENERATION_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_LINE_ART_EXTRACTOR = new SharpLineArtExtractor();
 
 /**
  * Executa uma tentativa do pipeline de geração:
@@ -240,14 +247,26 @@ async function runGenerationStage(
   deps: GenerationWorkerDependencies,
 ): Promise<JobRecord> {
   return withTimeout(timeoutMs, async (signal) => {
-    const lineArtOutput = await deps.caricatureProvider.generateLineArt({
+    // Etapa 1 de IA (1 chamada): gera a caricatura colorida completa
+    const generationInput = {
       jobId: job.id,
       selfieBuffer,
       stylePreset: event.theme,
       guestName: job.guestName,
       guestMessage: job.guestMessage ?? undefined,
       signal,
-    });
+    };
+
+    const colorOutput = deps.caricatureProvider.generateCaricature
+      ? await deps.caricatureProvider.generateCaricature(generationInput)
+      : await deps.caricatureProvider.generateColor({
+          ...generationInput,
+          lineArtBuffer: Buffer.alloc(0),
+        });
+
+    // Etapa 2 local e substituível: extrai line art pixel-a-pixel alinhado para reveal no telão
+    const lineArtExtractor = deps.lineArtExtractor ?? DEFAULT_LINE_ART_EXTRACTOR;
+    const lineArtOutput = await lineArtExtractor.extractLineArt(colorOutput.buffer);
 
     const lineArtKey = `generated/${job.ownerId}/${job.eventId}/${job.id}/lineart.png`;
     await deps.storage.putObject({
@@ -271,16 +290,6 @@ async function runGenerationStage(
       ...(updatedJob.guestMessage ? { guestMessage: updatedJob.guestMessage } : {}),
       lineArtUrl,
       timestamp: lineArtReadyAt.toISOString(),
-    });
-
-    const colorOutput = await deps.caricatureProvider.generateColor({
-      jobId: updatedJob.id,
-      selfieBuffer,
-      lineArtBuffer: lineArtOutput.buffer,
-      stylePreset: event.theme,
-      guestName: updatedJob.guestName,
-      guestMessage: updatedJob.guestMessage ?? undefined,
-      signal,
     });
 
     const entries = await deps.repository.listOwnerCreditEntries(updatedJob.ownerId);

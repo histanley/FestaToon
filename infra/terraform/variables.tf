@@ -95,15 +95,39 @@ variable "web_desired_count" {
 }
 
 variable "ai_provider" {
-  description = "Provedor de IA configurado via ambiente (mock em staging inicial ou provedor real)"
+  description = "Provedor de IA configurado via ambiente (mock em staging inicial ou gemini em produção)"
   type        = string
   default     = "mock"
 }
 
 variable "moderation_provider" {
-  description = "Provedor de moderação configurado via ambiente"
+  description = "Provedor de moderação configurado via ambiente (mock ou rekognition-gemini)"
   type        = string
   default     = "mock"
+}
+
+variable "gemini_image_model" {
+  description = "Modelo Gemini Nano Banana usado pelo GeminiCaricatureProvider"
+  type        = string
+  default     = "gemini-nano-banana-2.1"
+}
+
+variable "gemini_moderation_model" {
+  description = "Modelo Gemini Decisions usado para moderação de texto"
+  type        = string
+  default     = "gemini-decision-2"
+}
+
+variable "rekognition_min_confidence" {
+  description = "Confiança mínima (0..100) do Amazon Rekognition DetectModerationLabels"
+  type        = number
+  default     = 75
+}
+
+variable "enable_gemini_secret_injection" {
+  description = "Habilita injeção automática de GEMINI_API_KEY do Secrets Manager após popular o valor fora do Git"
+  type        = bool
+  default     = false
 }
 
 variable "selfie_retention_days_bucket" {

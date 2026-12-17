@@ -66,3 +66,10 @@ resource "aws_secretsmanager_secret_version" "api_runtime" {
     JWT_REFRESH_SECRET = random_password.jwt_refresh_secret.result
   })
 }
+
+# Segredo dedicado para chaves externas (ex.: GEMINI_API_KEY).
+# O valor NUNCA fica no repositório; deve ser gravado fora do Git via AWS Secrets Manager CLI/Console.
+resource "aws_secretsmanager_secret" "external_providers" {
+  name                    = "${local.name_prefix}/external-ai-providers"
+  recovery_window_in_days = var.environment == "production" ? 30 : 0
+}

@@ -2,6 +2,7 @@ node_modules/
 dist/
 .next/
 coverage/
+benchmark-results/
 apps/wall-desktop/release/
 .env
 .env.local
