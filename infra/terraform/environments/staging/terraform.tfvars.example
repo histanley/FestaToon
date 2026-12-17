@@ -1,16 +1,18 @@
 project_name       = "festatoon"
 environment        = "staging"
+lean               = true
 aws_region         = "us-east-1"
 vpc_cidr           = "10.20.0.0/16"
 availability_zones = ["us-east-1a", "us-east-1b"]
 
 db_instance_class     = "db.t4g.micro"
+db_multi_az           = false
 db_allocated_storage  = 20
 redis_node_type       = "cache.t4g.micro"
-api_cpu               = 512
-api_memory            = 1024
-web_cpu               = 512
-web_memory            = 1024
+api_cpu               = 256
+api_memory            = 512
+web_cpu               = 256
+web_memory            = 512
 api_desired_count     = 1
 web_desired_count     = 1
 ai_provider           = "mock"

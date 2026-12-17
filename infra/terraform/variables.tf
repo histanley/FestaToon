@@ -10,6 +10,12 @@ variable "environment" {
   default     = "staging"
 }
 
+variable "lean" {
+  description = "Perfil enxuto para staging/validação (sem NAT Gateway, tasks em subnet pública com SG restrito ao ALB, RDS single-AZ, Fargate 0.25 vCPU / 0.5 GB). Padrão false para produção."
+  type        = bool
+  default     = false
+}
+
 variable "aws_region" {
   description = "Região AWS onde a infraestrutura será criada"
   type        = string
@@ -32,6 +38,12 @@ variable "db_instance_class" {
   description = "Classe da instância gerenciada RDS PostgreSQL"
   type        = string
   default     = "db.t4g.micro"
+}
+
+variable "db_multi_az" {
+  description = "Habilita Multi-AZ no RDS PostgreSQL em produção (no perfil lean=true é forçado para false / single-AZ)"
+  type        = bool
+  default     = true
 }
 
 variable "db_allocated_storage" {

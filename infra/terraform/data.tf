@@ -20,20 +20,21 @@ resource "aws_db_subnet_group" "postgres" {
 }
 
 resource "aws_db_instance" "postgres" {
-  identifier             = "${local.name_prefix}-postgres"
-  engine                 = "postgres"
-  engine_version         = "16.4"
-  instance_class         = var.db_instance_class
-  allocated_storage      = var.db_allocated_storage
-  storage_encrypted      = true
-  db_name                = "festatoon"
-  username               = "festatoon"
-  password               = random_password.db_password.result
-  db_subnet_group_name   = aws_db_subnet_group.postgres.name
-  vpc_security_group_ids = [aws_security_group.rds.id]
-  skip_final_snapshot    = var.environment != "production"
+  identifier              = "${local.name_prefix}-postgres"
+  engine                  = "postgres"
+  engine_version          = "16.4"
+  instance_class          = local.effective_db_instance_class
+  multi_az                = local.effective_db_multi_az
+  allocated_storage       = var.db_allocated_storage
+  storage_encrypted       = true
+  db_name                 = "festatoon"
+  username                = "festatoon"
+  password                = random_password.db_password.result
+  db_subnet_group_name    = aws_db_subnet_group.postgres.name
+  vpc_security_group_ids  = [aws_security_group.rds.id]
+  skip_final_snapshot     = var.environment != "production"
   backup_retention_period = var.environment == "production" ? 7 : 1
-  deletion_protection    = var.environment == "production"
+  deletion_protection     = var.environment == "production"
 }
 
 resource "aws_elasticache_subnet_group" "redis" {
@@ -45,7 +46,7 @@ resource "aws_elasticache_cluster" "redis" {
   cluster_id           = "${local.name_prefix}-redis"
   engine               = "redis"
   engine_version       = "7.1"
-  node_type            = var.redis_node_type
+  node_type            = local.effective_redis_node_type
   num_cache_nodes      = 1
   parameter_group_name = "default.redis7"
   port                 = 6379

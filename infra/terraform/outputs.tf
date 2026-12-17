@@ -42,3 +42,23 @@ output "external_providers_secret_arn" {
   description = "ARN do segredo dedicado para GEMINI_API_KEY no AWS Secrets Manager"
   value       = aws_secretsmanager_secret.external_providers.arn
 }
+
+output "profile_mode" {
+  description = "Perfil de custos provisionado (lean para staging ou full para produção)"
+  value       = var.lean ? "lean" : "full"
+}
+
+output "ecs_api_service_name" {
+  description = "Nome do serviço ECS da API"
+  value       = aws_ecs_service.api.name
+}
+
+output "ecs_web_service_name" {
+  description = "Nome do serviço ECS do Web"
+  value       = aws_ecs_service.web.name
+}
+
+output "rds_instance_identifier" {
+  description = "Identificador da instância RDS PostgreSQL"
+  value       = aws_db_instance.postgres.identifier
+}

@@ -28,6 +28,53 @@ terraform apply -var-file=environments/staging/terraform.tfvars.example
    - `GET http://<alb_dns_name>/health/ready`
    - `GET http://<alb_dns_name>/v1/metrics`
 
+## Perfis de Infraestrutura (`lean` vs Produção Completa)
+
+O Terraform suporta dois perfis controlados pela variável `lean` (padrão `false` para produção):
+
+| Recurso | Produção Completa (`lean = false`, padrão) | Staging Enxuto (`lean = true`) |
+| --- | --- | --- |
+| **NAT Gateway** | Ativo (`1x`, tasks em subnet privada) | **Removido** (tasks em subnet pública com Security Group aceitando entrada apenas do ALB) |
+| **RDS PostgreSQL** | `db.t4g.small`, **Multi-AZ** (`db_multi_az = true`) | `db.t4g.micro`, **Single-AZ** (`db_multi_az = false`) |
+| **ElastiCache Redis** | `cache.t4g.small` | `cache.t4g.micro` |
+| **ECS Fargate (`api` e `web`)** | `512` CPU / `1024` MiB (`0.5 vCPU / 1 GB`) | `256` CPU / `512` MiB (`0.25 vCPU / 0.5 GB`) |
+
+Exemplos prontos sem segredos:
+- Staging (`lean = true`): [`environments/staging/terraform.tfvars.example`](./environments/staging/terraform.tfvars.example)
+- Produção (`lean = false`): [`environments/production/terraform.tfvars.example`](./environments/production/terraform.tfvars.example)
+
+## Desenvolvimento Local (Docker Compose)
+
+Antes de subir recursos pagos na AWS, rode tudo localmente com Docker:
+
+```bash
+pnpm infra:up
+pnpm dev
+```
+
+## Pausar, Religar e Destruir Staging (`env:down`, `env:up` e `terraform destroy`)
+
+Para pausar rapidamente o ambiente quando estiver em staging (requer AWS CLI autenticada):
+
+```bash
+pnpm env:down -- --env staging --region us-east-1
+```
+
+> **Atenção:** o Amazon RDS **religa automaticamente após 7 dias parado** (comportamento padrão da AWS), e ALB/ElastiCache continuam existindo.
+
+Para religar quando for testar novamente:
+
+```bash
+pnpm env:up -- --env staging --region us-east-1
+```
+
+Para zerar completamente os custos de staging quando não estiver usando por mais tempo, destrua a stack Terraform e suba novamente depois quando precisar:
+
+```bash
+cd infra/terraform
+terraform destroy -var-file=environments/staging/terraform.tfvars.example
+```
+
 ## Habilitando IA Real (Gemini Nano Banana + Amazon Rekognition)
 
 O acesso ao **Amazon Rekognition** (`rekognition:DetectModerationLabels`) já é concedido automaticamente via IAM Task Role do ECS (sem chaves AWS estáticas). Para habilitar o Gemini sem guardar nenhum segredo no repositório:

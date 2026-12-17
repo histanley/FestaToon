@@ -27,7 +27,9 @@
     "db:generate": "pnpm --filter @festatoon/db prisma:generate",
     "db:migrate": "pnpm --filter @festatoon/db prisma:migrate",
     "db:seed": "pnpm --filter @festatoon/db prisma:seed",
-    "benchmark:providers": "tsx scripts/benchmark-providers.ts"
+    "benchmark:providers": "tsx scripts/benchmark-providers.ts",
+    "env:down": "tsx scripts/env-down.ts",
+    "env:up": "tsx scripts/env-up.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

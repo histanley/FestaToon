@@ -1,5 +1,13 @@
 locals {
   name_prefix = "${var.project_name}-${var.environment}"
+
+  effective_db_instance_class = var.lean ? "db.t4g.micro" : var.db_instance_class
+  effective_db_multi_az       = var.lean ? false : var.db_multi_az
+  effective_redis_node_type   = var.lean ? "cache.t4g.micro" : var.redis_node_type
+  effective_api_cpu           = var.lean ? 256 : var.api_cpu
+  effective_api_memory        = var.lean ? 512 : var.api_memory
+  effective_web_cpu           = var.lean ? 256 : var.web_cpu
+  effective_web_memory        = var.lean ? 512 : var.web_memory
 }
 
 resource "aws_vpc" "main" {
@@ -46,6 +54,7 @@ resource "aws_subnet" "private" {
 }
 
 resource "aws_eip" "nat" {
+  count  = var.lean ? 0 : 1
   domain = "vpc"
 
   tags = {
@@ -54,7 +63,8 @@ resource "aws_eip" "nat" {
 }
 
 resource "aws_nat_gateway" "main" {
-  allocation_id = aws_eip.nat.id
+  count         = var.lean ? 0 : 1
+  allocation_id = aws_eip.nat[0].id
   subnet_id     = aws_subnet.public[0].id
 
   tags = {
@@ -80,9 +90,12 @@ resource "aws_route_table" "public" {
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
-  route {
-    cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.main.id
+  dynamic "route" {
+    for_each = var.lean ? [] : [1]
+    content {
+      cidr_block     = "0.0.0.0/0"
+      nat_gateway_id = aws_nat_gateway.main[0].id
+    }
   }
 
   tags = {
